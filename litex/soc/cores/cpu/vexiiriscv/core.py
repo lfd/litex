@@ -30,6 +30,8 @@ from litex.soc.cores.ram.common import get_cpu_ram_filename
 
 CPU_VARIANTS = ["standard", "cached", "linux", "debian"]
 
+VEXIIRISCV_ROOT_ENV = "VEXIIRISCV_ROOT"
+
 # VexiiRiscv -----------------------------------------------------------------------------------------
 
 class VexiiRiscv(CPU):
@@ -279,15 +281,20 @@ class VexiiRiscv(CPU):
 
     @staticmethod
     def _source_dir():
+        # Allow to specify the VexiiRiscv source location via environment.
         vdir = get_data_mod("cpu", "vexiiriscv").data_location
-        ndir = os.path.join(vdir, "ext", "VexiiRiscv")
+        if VEXIIRISCV_ROOT_ENV in os.environ:
+            ndir = os.environ[VEXIIRISCV_ROOT_ENV]
+        else:
+            ndir = os.path.join(vdir, "ext", "VexiiRiscv")
         return vdir, ndir
 
     @staticmethod
     def args_read(args):
         vdir, ndir = VexiiRiscv._source_dir()
 
-        NaxRiscv.git_setup("VexiiRiscv", ndir, "https://github.com/SpinalHDL/VexiiRiscv.git", "dev", "235753e24f2d960e49a0852205bae1400bf22c19", args.update_repo)
+        if VEXIIRISCV_ROOT_ENV not in os.environ:
+            NaxRiscv.git_setup("VexiiRiscv", ndir, "https://github.com/SpinalHDL/VexiiRiscv.git", "dev", "235753e24f2d960e49a0852205bae1400bf22c19", args.update_repo)
 
         if not args.cpu_variant:
             args.cpu_variant = "standard"
