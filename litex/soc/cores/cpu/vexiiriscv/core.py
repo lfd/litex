@@ -28,7 +28,7 @@ from litex.soc.cores.ram.common import get_cpu_ram_filename
 
 # Variants -----------------------------------------------------------------------------------------
 
-CPU_VARIANTS = ["standard", "cached", "linux", "debian"]
+CPU_VARIANTS = ["standard", "cached", "linux", "debian", "qpx"]
 
 VEXIIRISCV_ROOT_ENV = "VEXIIRISCV_ROOT"
 
@@ -269,6 +269,19 @@ class VexiiRiscv(CPU):
 
         if args.cpu_variant in ["linux", "debian"]:
             vexii_args += " --with-btb --with-ras --with-gshare"
+
+        if args.cpu_variant == "qpx":
+            vexii_args += " --with-btb --with-ras --with-gshare"
+            # A kernel thrashes the 2-way L1s the standard variant ships, so
+            # take what the linux variant takes: more ways and wider refills.
+            vexii_args += " --fetch-l1-ways=4 --fetch-l1-mem-data-width-min=64"
+            vexii_args += " --lsu-l1-ways=4 --lsu-l1-mem-data-width-min=64"
+            # grinch's M-mode boot path programs PMP unconditionally
+            # (pmp_allow_all in head.S) before its trap vector is even set
+            # up; pmpSize defaults to 0, which leaves the PMP CSRs
+            # undecoded and traps those writes as illegal instructions.
+            vexii_args += " --pmp-size=8"
+            isa_map.update(["a", "u"])
 
         if args.with_aia or args.imsic_interrupt_number > 0:
             isa_map.add("smaia")
