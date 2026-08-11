@@ -347,6 +347,7 @@ class VexiiRiscv(CPU):
 
     def __init__(self, platform, variant):
         self.platform         = platform
+        self.variant          = variant
         self.reset            = Signal()
         self.interrupt        = Signal(32)
         self.pbus             = pbus = axi.AXILiteInterface(

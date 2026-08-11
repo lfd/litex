@@ -29,6 +29,7 @@ from litex.soc.integration.soc      import *
 from litex.soc.cores.bitbang import *
 from litex.soc.cores.gpio    import GPIOTristate
 from litex.soc.cores.cpu     import CPUS
+from litex.soc.cores.qpx     import QPX, QPX_BASE
 from litex.soc.cores.video   import VideoGenericPHY
 
 from liteeth.common             import *
@@ -233,6 +234,18 @@ class SimSoC(SoCCore):
         #self.add_config("BIOS_NO_DELAYS")
         #self.add_config("BIOS_NO_BUILD_TIME")
         #self.add_config("BIOS_NO_CRC")
+
+        # QPX Execution Engine ----------------------------------------------------------------------
+        # The engine's register window, a Wishbone slave on the SoC bus.
+        if getattr(self.cpu, "variant", None) == "qpx":
+            mmio_size = 0x1000
+            self.qpx = QPX(mmio_size)
+            self.bus.add_slave(name="qpx", slave=self.qpx.bus, region=SoCRegion(
+                origin = QPX_BASE,
+                size   = mmio_size,
+                cached = False,
+            ))
+            platform.add_source("srcs/qpx/qpx.sv", "systemverilog")
 
         # SDRAM ------------------------------------------------------------------------------------
         if not self.integrated_main_ram_size and with_sdram:
