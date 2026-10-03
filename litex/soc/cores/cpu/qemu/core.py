@@ -57,6 +57,12 @@ class QEMU(CPU):
     nop                  = "nop"
 
     def __init__(self, platform, variant="standard"):
+        if ":" in variant:
+            variant, idx_str = variant.split(":", 1)
+            self.idx = int(idx_str)
+        else:
+            self.idx = 0
+
         if variant == "standard":
             variant = "rv32"
 
@@ -101,7 +107,7 @@ class QEMU(CPU):
             }
             self.io_regions = {0x8000_0000: 0x8000_0000}
 
-        self._add_sim_pads(platform, _qemu_bus_pad_name())
+        self._add_sim_pads(platform, _qemu_bus_pad_name(), self.idx)
 
     @property
     def gcc_flags(self):
@@ -110,13 +116,13 @@ class QEMU(CPU):
         flags += "-D__qemu__ -D__riscv_plic__ -DUART_POLLING "
         return flags
 
-    def _add_sim_pads(self, platform, name):
-        platform.add_extension(self.bus.get_ios(name))
-        platform.add_extension([("qemu_irq", 0, Pins(len(self.interrupt)))])
-        platform.add_extension([("qemu_reset", 0, Pins(1))])
-        self.comb += self.bus.connect_to_pads(platform.request(name), mode="slave")
-        self.comb += platform.request("qemu_irq").eq(self.interrupt)
-        self.comb += platform.request("qemu_reset").eq(self.reset)
+    def _add_sim_pads(self, platform, name, idx):
+        platform.add_extension(self.bus.get_ios(name, idx))
+        platform.add_extension([("qemu_irq", idx, Pins(len(self.interrupt)))])
+        platform.add_extension([("qemu_reset", idx, Pins(1))])
+        self.comb += self.bus.connect_to_pads(platform.request(name, idx), mode="slave")
+        self.comb += platform.request("qemu_irq", idx).eq(self.interrupt)
+        self.comb += platform.request("qemu_reset", idx).eq(self.reset)
 
     def set_reset_address(self, reset_address):
         self.reset_address = reset_address

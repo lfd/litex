@@ -90,7 +90,7 @@ def qemu_prepare_shared_ram_file(path, size, init_data=None, data_width=32):
 
 def qemu_add_args(parser):
     parser.add_argument("--qemu-bind",         default="127.0.0.1", help="Bind address for the QEMU transaction bridge.")
-    parser.add_argument("--qemu-port",         default=1235, type=int, help="TCP port for the QEMU transaction bridge.")
+    parser.add_argument("--qemu-port",         default=1335, type=int, help="TCP port for the QEMU transaction bridge.")
     parser.add_argument("--qemu-binary",       default=None, help="QEMU binary to launch (default: qemu-system-riscv32/64).")
     parser.add_argument("--qemu-firmware",     default=None, help="Firmware/BIOS passed to QEMU -bios; use 'none' to disable.")
     parser.add_argument("--qemu-kernel",       default=None, help="Kernel image passed to QEMU -kernel.")
@@ -126,11 +126,11 @@ def qemu_configure(args, parser, soc_kwargs):
 
 # Simulation Modules -------------------------------------------------------------------------------
 
-def qemu_add_sim_modules(sim_config, args, parser):
-    interfaces = ["qemu_axi", "qemu_irq", "qemu_reset"]
+def qemu_add_sim_modules(sim_config, args, parser, idx = 0):
+    interfaces = [("qemu_axi", idx), ("qemu_irq", idx), ("qemu_reset", idx)]
     module_args = {
         "bind" : args.qemu_bind,
-        "port" : args.qemu_port,
+        "port" : args.qemu_port + idx,
     }
     if args.qemu_shared_ram_enabled:
         interfaces.append("qemu_axi_shared_ram")
@@ -138,7 +138,7 @@ def qemu_add_sim_modules(sim_config, args, parser):
             "path" : args.qemu_shared_ram_path_resolved,
             "size" : args.integrated_main_ram_size,
         })
-    sim_config.add_module("qemu_axi", interfaces, clocks="sys_clk", args=module_args)
+    sim_config.add_module("qemu_axi", interfaces, clocks=("sys_clk", idx), args=module_args)
     if not args.qemu_no_run:
         binary = qemu_binary(args)
         if shutil.which(binary) is None and not os.path.exists(binary):
@@ -165,7 +165,7 @@ def qemu_add_shared_ram(soc, args, init_data=None, data_width=32):
 
 # QEMU Command -------------------------------------------------------------------------------------
 
-def qemu_machine_arg(soc, args):
+def qemu_machine_arg(soc, args, idx = 0):
     def region_origin(name, default=0):
         if name in soc.bus.regions:
             return soc.bus.regions[name].origin
@@ -186,7 +186,7 @@ def qemu_machine_arg(soc, args):
         "litex-sim",
         "xlen={}".format(qemu_xlen(qemu_variant(args))),
         "bridge-host={}".format(args.qemu_bind),
-        "bridge-port={}".format(args.qemu_port),
+        "bridge-port={}".format(args.qemu_port + idx),
         "bridge-base=0x{:x}".format(bridge_base),
         "bridge-size=0x{:x}".format(bridge_size),
         "irq-poll-us={}".format(args.qemu_irq_poll_us),
@@ -207,7 +207,7 @@ def qemu_machine_arg(soc, args):
     return ",".join(props)
 
 
-def qemu_command(builder, soc, args):
+def qemu_command(builder, soc, args, idx = 0):
     qemu_ram_size = args.qemu_ram_size or args.integrated_main_ram_size or 64*1024*1024
     bios          = args.qemu_firmware
     if bios is None:
@@ -223,7 +223,7 @@ def qemu_command(builder, soc, args):
             ),
         ]
     cmd += [
-        "-M", qemu_machine_arg(soc, args),
+        "-M", qemu_machine_arg(soc, args, idx),
         "-m", "{}B".format(qemu_ram_size),
         "-nographic",
         "-serial", "none",

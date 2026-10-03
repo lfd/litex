@@ -121,7 +121,7 @@ class AXIInterface:
     def connect_to_pads(self, pads, mode="master"):
         return connect_to_pads(self, pads, mode, axi_full=True)
 
-    def get_ios(self, bus_name="wb"):
+    def get_ios(self, bus_name="wb", idx=0):
         subsignals = []
         for channel in ["aw", "w", "b", "ar", "r"]:
             # Control Signals.
@@ -137,7 +137,7 @@ class AXIInterface:
                 if (channel == "w") and (name == "id") and (self.version == "axi4"):
                     continue # No WID on AXI4.
                 subsignals.append(Subsignal(channel + name, Pins(width)))
-        ios = [(bus_name , 0) + tuple(subsignals)]
+        ios = [(bus_name , idx) + tuple(subsignals)]
         return ios
 
     def connect(self, slave, **kwargs):

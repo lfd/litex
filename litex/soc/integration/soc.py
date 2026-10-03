@@ -1763,7 +1763,8 @@ class SoC(LiteXModule):
 
         # Add CPU.
         cpu_cls = cpu.CPUS[name]
-        if (variant not in cpu_cls.variants) and (cpu_cls is not cpu.CPUNone):
+        base_variant = variant.split(":", 1)[0]
+        if (base_variant not in cpu_cls.variants) and (cpu_cls is not cpu.CPUNone):
             self.logger.error("{} CPU variant {}, supported are: \n - {}".format(
                 colorer(variant),
                 colorer("not supported", color="red"),

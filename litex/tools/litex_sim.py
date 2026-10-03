@@ -291,6 +291,9 @@ class SimSoC(SoCCore):
             ]
 
         # SoCCore ----------------------------------------------------------------------------------
+        if kwargs.get("cpu_type") == "qemu":
+            kwargs["cpu_variant"] = "{}:{}".format(kwargs.get("cpu_variant", "standard"), unit_index)
+
         SoCCore.__init__(self, platform, clk_freq=sys_clk_freq,
             ident = "LiteX Simulation",
             uart_pads = platform.request("serial", unit_index),
@@ -709,9 +712,6 @@ def main():
         soc_kwargs["uart_name"] = "sim"
     # The serial modules are bound per unit, in the unit loop below.
 
-    # QEMU co-simulation bridge.
-    if qemu_enabled:
-        qemu_add_sim_modules(sim_config, args, parser)
 
     system, units_cfg = load_qpx_config(args.qpx_config)
     sim_cfg = system.get("sim", {})
@@ -821,6 +821,9 @@ def main():
     qpx_t0 = platform.request("qpx_t0", 0)
 
     for i in range(unit_count):
+        # QEMU co-simulation bridge.
+        if qemu_enabled:
+            qemu_add_sim_modules(sim_config, args, parser, i)
         if args.sdram_init is not None and "{unit}" in args.sdram_init:
             unit_sdram_init = read_sdram_init(args.sdram_init.format(unit=i))
         elif shared_sdram_init is not None:
@@ -956,14 +959,15 @@ def main():
             except Exception as e:
                 print(f"[litex_sim] ERROR: Failed to start socat for UART PTY: {e}")
         if qemu_enabled and not args.qemu_no_run:
-            qemu_cmd = qemu_command(builder, soc, args)
-            print("[litex_sim] QEMU command: {}".format(" ".join(qemu_cmd)))
-            qemu_proc = qemu_spawn_when_bridge_ready(
-                cmd     = qemu_cmd,
-                host    = args.qemu_bind,
-                port    = args.qemu_port,
-                timeout = args.qemu_wait_timeout,
-            )
+            for i in range(unit_count):
+                qemu_cmd = qemu_command(builder, soc, args, i)
+                print("[litex_sim] QEMU command: {}".format(" ".join(qemu_cmd)))
+                qemu_proc = qemu_spawn_when_bridge_ready(
+                    cmd     = qemu_cmd,
+                    host    = args.qemu_bind,
+                    port    = args.qemu_port,
+                    timeout = args.qemu_wait_timeout,
+                )
 
     builder = Builder(soc, **parser.builder_argdict)
     try:
