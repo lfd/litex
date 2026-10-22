@@ -126,7 +126,7 @@ class QEMU(CPU):
 
     def add_soc_components(self, soc):
         soc.add_config("CPU_COUNT", 1)
-        soc.add_config("CPU_ISA",   "rv{}imac".format(self.xlen))
+        soc.add_config("CPU_ISA",   "rv{}imac_zicsr_zifencei".format(self.xlen))
         soc.add_config("CPU_MMU",   {32: "sv32", 64: "sv39"}[self.xlen])
 
         for name, size in {

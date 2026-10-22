@@ -161,6 +161,8 @@ def qemu_add_shared_ram(soc, args, init_data=None, data_width=32):
         mode   = "rwx",
     ))
     soc.integrated_main_ram_size = args.integrated_main_ram_size
+    if init_data:
+        soc.add_config("MAIN_RAM_INIT", 1)
 
 
 # QEMU Command -------------------------------------------------------------------------------------
