@@ -273,6 +273,10 @@ static void qemu_axi_accept_cb(struct evconnlistener *listener,
   qemu_axi_close_client(s);
   s->fd = fd;
   evutil_make_socket_nonblocking(fd);
+  {
+    int one = 1;
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+  }
   s->ev = event_new(base, fd, EV_READ | EV_PERSIST, qemu_axi_read_handler, s);
   event_add(s->ev, NULL);
   printf("[qemu_axi] client connected\n");

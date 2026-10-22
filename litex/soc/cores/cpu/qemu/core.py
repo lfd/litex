@@ -132,7 +132,7 @@ class QEMU(CPU):
 
     def add_soc_components(self, soc):
         soc.add_config("CPU_COUNT", 1)
-        soc.add_config("CPU_ISA",   "rv{}imac".format(self.xlen))
+        soc.add_config("CPU_ISA",   "rv{}imac_zicsr_zifencei".format(self.xlen))
         soc.add_config("CPU_MMU",   {32: "sv32", 64: "sv39"}[self.xlen])
 
         for name, size in {
@@ -155,11 +155,11 @@ class QEMU(CPU):
 # QEMU Shared RAM ----------------------------------------------------------------------------------
 
 class QEMUSharedRAM(LiteXModule):
-    def __init__(self, platform, name=None):
+    def __init__(self, platform, idx=0, name=None):
         name     = _qemu_bus_pad_name(shared_ram=True) if name is None else name
         self.bus = _qemu_bus_interface()
-        self._add_sim_pads(platform, name)
+        self._add_sim_pads(platform, name, idx)
 
-    def _add_sim_pads(self, platform, name):
-        platform.add_extension(self.bus.get_ios(name))
-        self.comb += self.bus.connect_to_pads(platform.request(name), mode="master")
+    def _add_sim_pads(self, platform, name, idx):
+        platform.add_extension(self.bus.get_ios(name, idx))
+        self.comb += self.bus.connect_to_pads(platform.request(name, idx), mode="master")

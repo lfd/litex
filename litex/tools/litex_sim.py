@@ -402,13 +402,14 @@ class SimSoC(SoCCore):
                 l2_cache_reverse        = False,
                 with_bist               = with_sdram_bist
             )
-            if sdram_init != []:
-                # Skip SDRAM test to avoid corrupting pre-initialized contents.
-                self.add_constant("SDRAM_TEST_DISABLE")
-            else:
-                # Reduce memtest size for simulation speedup
-                self.add_constant("MEMTEST_DATA_SIZE", 8*1024)
-                self.add_constant("MEMTEST_ADDR_SIZE", 8*1024)
+
+        if sdram_init != []:
+            # Skip the memtest to avoid corrupting pre-initialized contents.
+            self.add_constant("SDRAM_TEST_DISABLE")
+        else:
+            # Reduce memtest size for simulation speedup
+            self.add_constant("MEMTEST_DATA_SIZE", 8*1024)
+            self.add_constant("MEMTEST_ADDR_SIZE", 8*1024)
 
         # Ethernet / Etherbone PHY -----------------------------------------------------------------
         if with_ethernet or with_etherbone:
@@ -609,7 +610,10 @@ def sim_args(parser):
     parser.add_argument("--ram-init",             default=None,            help="RAM init file (.bin or .json).")
 
     # Unit count, d_pub, the hub port and the QPX clock come from
-    # --qpx-config, not from here.
+    # --qpx-config, not from here. Registered here, not on a CPU's own arg
+    # group, since --cpu-type qemu needs these too.
+    parser.add_argument("--qpx-verilog", default="build/qpx/verilog", help="Directory of the generated QPX accelerator Verilog, one file per variant of unit.")
+    parser.add_argument("--qpx-config",  required=True, help="QPX machine config (TOML, see the qpx tree's doc/CONFIG.md).")
     parser.add_argument("--qpx-clk-ratio", type=int, default=4, help="QPX clock as a multiple of the sys clock. The QPX clock is the system's tick_hz, so this is what the sys clock is divided down from it; it also sets the simulation timebase, so every step costs proportionally (default: 4).")
     parser.add_argument("--qpx-vsim", default=None, help="Directory holding the qpx sim module (see the qpx tree's srcs/qpx-vsim); it is built from there rather than from LiteX.")
 
@@ -686,6 +690,8 @@ def main():
     sim_args(parser)
     args = parser.parse_args()
 
+    args.output_dir = os.path.abspath(args.output_dir or os.path.join("build", "sim"))
+
     if args.with_sdram and args.integrated_main_ram_size is None and args.ram_init is not None:
         parser.error("--ram-init cannot be used with --with-sdram; use --sdram-init.")
     if args.sim_speed_interval <= 0:
@@ -745,9 +751,22 @@ def main():
         )
 
     # RAM / SDRAM.
-    ram_boot_address  = None
-    main_ram_init     = []
+    ram_boot_address = None
+    main_ram_init = []
+
+    def read_sdram_init(path):
+        return get_mem_data(path,
+            data_width = conf_soc.bus.data_width,
+            endianness = conf_soc.cpu.endianness,
+            offset     = conf_soc.mem_map["main_ram"]
+        )
     shared_sdram_init = None
+    if args.sdram_init is not None and "{unit}" not in args.sdram_init:
+        shared_sdram_init = read_sdram_init(args.sdram_init)
+        ram_boot_address = get_boot_address(args.sdram_init)
+    elif args.sdram_init is not None:
+        ram_boot_address = get_boot_address(args.sdram_init.format(unit=0))
+
     if args.integrated_main_ram_size:
         if args.ram_init is not None:
             main_ram_init = get_mem_data(args.ram_init,
@@ -769,23 +788,6 @@ def main():
         soc_kwargs["l2_refill_bypass"] = args.l2_refill_bypass
         if args.sdram_from_spd_dump:
             soc_kwargs["sdram_spd_data"] = parse_spd_hexdump(args.sdram_from_spd_dump)
-        # A "{unit}" in the path selects a per-unit SDRAM image, resolved in
-        # the unit loop below so each unit's memory can differ (e.g. a
-        # per-unit device tree); without it every unit shares one image. The
-        # boot address is read from the first unit's file, identical across
-        # them. sdram_init is passed per unit in the loop, never via
-        # soc_kwargs.
-        def read_sdram_init(path):
-            return get_mem_data(path,
-                data_width = conf_soc.bus.data_width,
-                endianness = conf_soc.cpu.endianness,
-                offset     = conf_soc.mem_map["main_ram"]
-            )
-        if args.sdram_init is not None and "{unit}" not in args.sdram_init:
-            shared_sdram_init = read_sdram_init(args.sdram_init)
-            ram_boot_address = get_boot_address(args.sdram_init)
-        elif args.sdram_init is not None:
-            ram_boot_address = get_boot_address(args.sdram_init.format(unit=0))
 
     # Simulation speed reporting.
     if args.sim_speed:
@@ -860,6 +862,14 @@ def main():
             spi_flash_init         = None if args.spi_flash_init is None else get_mem_data(args.spi_flash_init, endianness="big"),
             **soc_kwargs,
         )
+        if args.qemu_shared_ram_enabled:
+            qemu_add_shared_ram(
+                soc        = unit,
+                args       = args,
+                init_data  = unit_sdram_init,
+                data_width = conf_soc.bus.data_width,
+                idx        = i,
+            )
         sim_config.add_clocker(("sys_clk", i), freq_hz=sys_clk_freq)
 
         if i == 0 and not (args.uart_tcp or args.uart_pty):
@@ -929,7 +939,7 @@ def main():
     soc          = units[0]
     extra_units = units[1:]
 
-    if args.qemu_shared_ram_enabled:
+    if args.qemu_shared_ram_enabled and args.ram_init is not None:
         qemu_add_shared_ram(
             soc        = soc,
             args       = args,
@@ -960,12 +970,12 @@ def main():
                 print(f"[litex_sim] ERROR: Failed to start socat for UART PTY: {e}")
         if qemu_enabled and not args.qemu_no_run:
             for i in range(unit_count):
-                qemu_cmd = qemu_command(builder, soc, args, i)
+                qemu_cmd = qemu_command(builder, units[i], args, i)
                 print("[litex_sim] QEMU command: {}".format(" ".join(qemu_cmd)))
                 qemu_proc = qemu_spawn_when_bridge_ready(
                     cmd     = qemu_cmd,
                     host    = args.qemu_bind,
-                    port    = args.qemu_port,
+                    port    = args.qemu_port + i,
                     timeout = args.qemu_wait_timeout,
                 )
 

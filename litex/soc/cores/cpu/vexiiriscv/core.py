@@ -183,8 +183,6 @@ class VexiiRiscv(CPU):
         cpu_group.add_argument("--no-netlist-cache", action="store_true", help="Always (re-)build the netlist.")
         # Consumed by the target script; not add_soc_arg(), a path would
         # land in the CPU's md5.
-        cpu_group.add_argument("--qpx-verilog",      default="build/qpx/verilog", help="Directory of the generated QPX accelerator Verilog, one file per variant of unit.")
-        cpu_group.add_argument("--qpx-config",       required=True,       help="QPX machine config (TOML, see the qpx tree's doc/CONFIG.md).")
         # One bitstream per variant of unit; which node a board takes comes
         # from the descriptor in its SDRAM, as UNIT_ID.
         cpu_group.add_argument("--qpx-variant",      default=None,        help="Variant of unit this build is for, as named by a [unit.variant] the system holds. Only needed where the system holds more than one variant; a simulated unit takes the variant of its node.")

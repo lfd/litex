@@ -23,7 +23,7 @@ new file mode 100644
 index 0000000..f0188c9
 --- /dev/null
 +++ b/hw/riscv/litex_sim.c
-@@ -0,0 +1,637 @@
+@@ -0,0 +1,635 @@
 +/*
 + * QEMU RISC-V LiteX SIM co-simulation machine
 + *
@@ -159,23 +159,21 @@ index 0000000..f0188c9
 +    }
 +
 +    qemu_socket_set_block(s->bridge_fd);
++    socket_set_nodelay(s->bridge_fd);
 +    return true;
 +}
 +
 +static void litex_sim_update_irq(LiteXSimMachineState *s, uint32_t irq_mask)
 +{
-+    uint32_t changed = s->irq_mask ^ irq_mask;
 +    int irq;
 +
 +    if (s->plic) {
 +        for (irq = 0; irq < 32; irq++) {
 +            uint32_t mask = 1u << irq;
 +
-+            if (changed & mask) {
-+                qemu_set_irq(qdev_get_gpio_in(s->plic,
-+                                              LITEX_SIM_IRQ_BASE + irq),
-+                             !!(irq_mask & mask));
-+            }
++            qemu_set_irq(qdev_get_gpio_in(s->plic,
++                                          LITEX_SIM_IRQ_BASE + irq),
++                         !!(irq_mask & mask));
 +        }
 +    } else {
 +        bool level = irq_mask != 0;

@@ -59,12 +59,15 @@ def qemu_check_binary(binary):
 
 
 def qemu_shared_ram_default_path(args):
-    output_dir = args.output_dir or os.path.join("build", "sim")
-    return os.path.abspath(os.path.join(output_dir, "qemu-main-ram.bin"))
+    return os.path.join(args.output_dir, "qemu-main-ram.bin")
 
 
-def qemu_shared_ram_path(args):
-    return os.path.abspath(args.qemu_shared_ram_path or qemu_shared_ram_default_path(args))
+def qemu_shared_ram_path(args, idx=0):
+    base = args.qemu_shared_ram_path or qemu_shared_ram_default_path(args)
+    if not os.path.isabs(base):
+        base = os.path.join(args.output_dir, base)
+    root, ext = os.path.splitext(base)
+    return "{}-{}{}".format(root, idx, ext)
 
 
 def qemu_prepare_shared_ram_file(path, size, init_data=None, data_width=32):
@@ -111,8 +114,7 @@ def qemu_configure(args, parser, soc_kwargs):
         qemu_enabled and
         bool(args.integrated_main_ram_size)
     )
-    args.qemu_shared_ram_path_resolved = qemu_shared_ram_path(args)
-    args.qemu_binary_resolved          = qemu_resolve_binary(args.qemu_binary, qemu_variant(args))
+    args.qemu_binary_resolved = qemu_resolve_binary(args.qemu_binary, qemu_variant(args))
     if qemu_enabled and not args.qemu_no_run and not getattr(args, "no_compile", False):
         error = qemu_check_binary(args.qemu_binary_resolved)
         if error is not None:
@@ -133,9 +135,9 @@ def qemu_add_sim_modules(sim_config, args, parser, idx = 0):
         "port" : args.qemu_port + idx,
     }
     if args.qemu_shared_ram_enabled:
-        interfaces.append("qemu_axi_shared_ram")
+        interfaces.append(("qemu_axi_shared_ram", idx))
         module_args.update({
-            "path" : args.qemu_shared_ram_path_resolved,
+            "path" : qemu_shared_ram_path(args, idx),
             "size" : args.integrated_main_ram_size,
         })
     sim_config.add_module("qemu_axi", interfaces, clocks=("sys_clk", idx), args=module_args)
@@ -145,22 +147,24 @@ def qemu_add_sim_modules(sim_config, args, parser, idx = 0):
             parser.error("{} not found; install a patched QEMU or use --qemu-no-run.".format(binary))
 
 
-def qemu_add_shared_ram(soc, args, init_data=None, data_width=32):
+def qemu_add_shared_ram(soc, args, init_data=None, data_width=32, idx=0):
     from litex.soc.cores.cpu.qemu.core import QEMUSharedRAM
 
     qemu_prepare_shared_ram_file(
-        path       = args.qemu_shared_ram_path_resolved,
+        path       = qemu_shared_ram_path(args, idx),
         size       = args.integrated_main_ram_size,
         init_data  = init_data,
         data_width = data_width,
     )
-    soc.add_module(name="main_ram", module=QEMUSharedRAM(soc.platform))
+    soc.add_module(name="main_ram", module=QEMUSharedRAM(soc.platform, idx=idx))
     soc.bus.add_slave(name="main_ram", slave=soc.main_ram.bus, region=SoCRegion(
         origin = soc.mem_map["main_ram"],
         size   = args.integrated_main_ram_size,
         mode   = "rwx",
     ))
     soc.integrated_main_ram_size = args.integrated_main_ram_size
+    if init_data:
+        soc.add_config("MAIN_RAM_INIT", 1)
 
 
 # QEMU Command -------------------------------------------------------------------------------------
@@ -218,7 +222,7 @@ def qemu_command(builder, soc, args, idx = 0):
         cmd += [
             "-object",
             "memory-backend-file,id=litex_main_ram,mem-path={},size={},share=on".format(
-                args.qemu_shared_ram_path_resolved,
+                qemu_shared_ram_path(args, idx),
                 qemu_ram_size,
             ),
         ]
