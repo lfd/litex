@@ -29,7 +29,7 @@ from litex.soc.integration.soc      import *
 from litex.soc.cores.bitbang import *
 from litex.soc.cores.gpio    import GPIOTristate
 from litex.soc.cores.cpu     import CPUS
-from litex.soc.cores.qpx     import QPX, QPX_BASE, QPX_IRQ, add_qpx_sources, load_qpx_config
+from litex.soc.cores.qpx     import QPX, QPX_BASE, QPX_IRQ, add_qpx_sources, load_qpx_config, qpx_ro_in_slots
 from litex.soc.cores.video   import VideoGenericPHY
 
 from liteeth.common             import *
@@ -46,12 +46,47 @@ from liteeth.frontend.etherbone import LiteEthEtherbone
 
 # IOs ----------------------------------------------------------------------------------------------
 
-def _make_io(units):
-    io = []
+def _make_io(qpx_max_units, units):
+    # Shared nets, not per-unit: the qpx clock and the hub's T=0 line.
+    io = [("qpx_clk", 0, Pins(1)), ("qpx_t0", 0, Pins(1))]
     for i, unit in enumerate(units):
+        # The seam is as wide as the board in this slot, which need not be
+        # the variant its neighbours are.
+        qpx_channels = len(unit["slots"])
+        qpx_ro_count = len(qpx_ro_in_slots(unit))
         io += [
             ("sys_clk", i, Pins(1)),
             ("sys_rst", i, Pins(1)),
+
+            # QPX state mirror: this unit's own global segment out, and the
+            # committed view of every unit's segment in. The qpx C module
+            # exchanges them with the configured D_pub; slices beyond the system
+            # read zero.
+            ("qpx_link", i,
+                Subsignal("seg_out", Pins(32)),
+                *[Subsignal(f"shadow_{u}", Pins(32))
+                  for u in range(qpx_max_units)],
+            ),
+
+            # The per-unit channel seam: what played and what each channel is,
+            # outward; the discriminated results, inward. One group, because a
+            # capture's arm is the fire reported here. Every field is 32 bits
+            # so the C module's pointer type is stable: Verilator picks
+            # uint8/16/32 by width, and a narrower pad reads its neighbours.
+            ("qpx_chan", i,
+                Subsignal("valid", Pins(32)),
+                Subsignal("busy", Pins(32)),
+                *[Subsignal(f"prof_{c}", Pins(32))
+                  for c in range(qpx_channels)],
+                *[Subsignal(f"frame_{c}", Pins(32))
+                  for c in range(qpx_channels)],
+                Subsignal("tick_lo", Pins(32)),
+                Subsignal("tick_hi", Pins(32)),
+                *[Subsignal(f"ro_result_{k}", Pins(32))
+                  for k in range(qpx_ro_count)],
+                *[Subsignal(f"ro_valid_{k}", Pins(32))
+                  for k in range(qpx_ro_count)],
+            ),
 
             ("serial", i,
                 Subsignal("source_valid", Pins(1)),
@@ -169,8 +204,8 @@ def _make_io(units):
 # Platform -----------------------------------------------------------------------------------------
 
 class Platform(SimPlatform):
-    def __init__(self, units):
-        SimPlatform.__init__(self, "SIM", _make_io(units))
+    def __init__(self, qpx_max_units, units):
+        SimPlatform.__init__(self, "SIM", _make_io(qpx_max_units, units))
 
 # Simulation SoC -----------------------------------------------------------------------------------
 
@@ -209,6 +244,8 @@ class SimSoC(SoCCore):
         min_l2_data_width      = 128,
         l2_bursting            = False,
         l2_refill_bypass       = False,
+        qpx_clk                = None,
+        qpx_t0                 = None,
         qpx_unit               = None,
         qpx_max_units          = None,
         sys_clk_freq           = None,
@@ -237,6 +274,21 @@ class SimSoC(SoCCore):
 
         # CRG --------------------------------------------------------------------------------------
         self.crg = CRG(platform.request("sys_clk", unit_index))
+
+        # QPX clock domain -------------------------------------------------------------------------
+        # The clock is one net shared by every unit. The reset is a local
+        # power-on hold (engine init only); the hub's T=0 line is separate
+        # (qpx_t0, wired to the cpu after SoCCore).
+        if qpx_clk is not None:
+            self.clock_domains.cd_qpx     = ClockDomain("qpx")
+            self.clock_domains.cd_qpx_por = ClockDomain("qpx_por", reset_less=True)
+            por = Signal(reset=1)
+            self.sync.qpx_por += por.eq(0)
+            self.comb += [
+                self.cd_qpx.clk.eq(qpx_clk),
+                self.cd_qpx_por.clk.eq(qpx_clk),
+                self.cd_qpx.rst.eq(por),
+            ]
 
         # SoCCore ----------------------------------------------------------------------------------
         SoCCore.__init__(self, platform, clk_freq=sys_clk_freq,
@@ -272,10 +324,17 @@ class SimSoC(SoCCore):
         self.add_config("BIOS_NO_BUILD_TIME")
         self.add_config("BIOS_NO_CRC")
 
-        # QPX Execution Engine ----------------------------------------------------------------------
-        # The engine's register window, a Wishbone slave on the SoC bus.
+        # QPX Execution Engine --------------------------------------------------------------------
+        # This unit's engine: the window as a Wishbone slave, run done on the
+        # PLIC, and the seams routed to this unit's pads, where the qpx C
+        # module exchanges them. The C module owns the delays, so nothing is
+        # cross-wired in the gateware top.
         if qpx_unit is not None:
-            self.qpx = QPX(qpx_unit, qpx_max_units)
+            # Where nothing drives an engine clock of its own, the engine
+            # runs in the sys domain: the netlist's crossings then have the
+            # same net on both sides, which is sound.
+            self.qpx = QPX(qpx_unit, qpx_max_units,
+                qpx_cd = "qpx" if qpx_clk is not None else "sys")
             self.bus.add_slave(name="qpx", slave=self.qpx.bus, region=SoCRegion(
                 origin = QPX_BASE,
                 size   = qpx_unit["mmio_size"],
@@ -283,6 +342,33 @@ class SimSoC(SoCCore):
             ))
             self.comb += self.cpu.interrupt[QPX_IRQ].eq(self.qpx.irq)
             self.add_constant("qpx_irq", QPX_IRQ)
+
+            link = platform.request("qpx_link", unit_index)
+            self.comb += link.seg_out.eq(self.qpx.seg_out)
+            for u, shadow in enumerate(self.qpx.shadows_in):
+                self.comb += shadow.eq(getattr(link, f"shadow_{u}"))
+            if qpx_t0 is not None:
+                self.comb += self.qpx.t0.eq(qpx_t0)
+
+            ev = platform.request("qpx_chan", unit_index)
+            self.comb += [
+                ev.valid[c].eq(v)
+                for c, v in enumerate(self.qpx.event_valid)]
+            self.comb += [
+                getattr(ev, f"prof_{c}").eq(p)
+                for c, p in enumerate(self.qpx.event_prof)]
+            self.comb += [
+                getattr(ev, f"frame_{c}").eq(p)
+                for c, p in enumerate(self.qpx.event_frame)]
+            self.comb += ev.tick_lo.eq(self.qpx.event_tick[:32])
+            self.comb += ev.tick_hi.eq(self.qpx.event_tick[32:])
+            self.comb += self.qpx.busy.eq(ev.busy)
+
+            # The results and busy lines the qpx module drives back.
+            self.comb += [self.qpx.ro_result[k].eq(getattr(ev, f"ro_result_{k}"))
+                for k in range(len(self.qpx.ro_result))]
+            self.comb += [self.qpx.ro_valid[k].eq(getattr(ev, f"ro_valid_{k}"))
+                for k in range(len(self.qpx.ro_valid))]
 
         # SDRAM ------------------------------------------------------------------------------------
         if not self.integrated_main_ram_size and with_sdram:
@@ -645,7 +731,7 @@ def main():
     soc_kwargs["sys_clk_freq"] = sys_clk_freq
 
     def make_platform():
-        return Platform(units_cfg)
+        return Platform(max_units, units_cfg)
 
     # A resource can only be requested once, so this throwaway gets its own.
     conf_soc = SimSoC(platform=make_platform(), **soc_kwargs)
@@ -722,6 +808,17 @@ def main():
     # One netlist per variant of unit; every unit of that variant shares it.
     add_qpx_sources(platform, args.qpx_verilog)
 
+    # One clock for every QPX engine, requested once and handed to each unit:
+    # the resource can only be requested a single time. What this costs is
+    # set by the ratio alone; the value is the system's so the engine runs at
+    # the rate its programs are written for.
+    qpx_clk = platform.request("qpx_clk", 0)
+    sim_config.add_clocker(("qpx_clk", 0), freq_hz=tick_hz)
+
+    # The hub's T=0 line, driven by the one qpx module below; requested here
+    # so the net exists before the per-unit loop builds the rest.
+    qpx_t0 = platform.request("qpx_t0", 0)
+
     for i in range(unit_count):
         if args.sdram_init is not None and "{unit}" in args.sdram_init:
             unit_sdram_init = read_sdram_init(args.sdram_init.format(unit=i))
@@ -732,6 +829,8 @@ def main():
         unit = SimSoC(
             platform               = platform,
             unit_index             = i,
+            qpx_clk                = qpx_clk,
+            qpx_t0                 = qpx_t0,
             qpx_unit               = units_cfg[i],
             qpx_max_units          = max_units,
             sdram_init             = unit_sdram_init,
