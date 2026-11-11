@@ -39,7 +39,7 @@ class SimPlatform(GenericPlatform):
         obj = GenericPlatform.request(self, name, number=number, loose=loose)
         siglist = []
         if isinstance(obj, Signal):
-            siglist.append((name, obj.nbits, name))
+            siglist.append((name, obj.nbits, obj.name_override))
         elif isinstance(obj, Record):
             for subsignal, dummy in obj.iter_flat():
                 subfname = subsignal.backtrace[-1][0]
