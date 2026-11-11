@@ -870,6 +870,17 @@ def generate_dts(d, initrd_start=None, initrd_size=None, initrd=None, root_devic
             }};
 """.format(
         cpu_mapping =("\n" + " "*20).join(["&L{} 0x3F".format(cpu) for cpu in range(cpu_count)]))
+    # Sim Finish -------------------------------------------------------------------------------------
+
+    if "sim_finish_finish" in d.get("csr_registers", {}):
+        dts += """
+            sim_finish: sim-finish@{base:x} {{
+                compatible = "litex,sim-finish";
+                reg = <0x{base:x} 0x4>;
+                status = "okay";
+            }};
+""".format(base = d["csr_registers"]["sim_finish_finish"]["addr"])
+
     # UART -----------------------------------------------------------------------------------------
 
     if "uart" in d["csr_bases"]:

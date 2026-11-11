@@ -17,6 +17,7 @@ from migen import *
 
 from litex.build.generic_platform import *
 from litex.build.sim              import SimPlatform
+from litex.build.sim.platform     import SimFinish
 from litex.build.sim.config       import SimConfig
 from litex.build.sim.qemu.cosim   import qemu_add_args, qemu_configure, qemu_add_sim_modules
 from litex.build.sim.qemu.cosim   import qemu_add_shared_ram, qemu_command, qemu_spawn_when_bridge_ready
@@ -336,6 +337,10 @@ class SimSoC(SoCCore):
 
             # Avoid software reset of the simulated Ethernet PHY.
             self.add_constant("ETH_PHY_NO_RESET")
+
+        # Sim Finish -------------------------------------------------------------------------------
+        # Software-triggered $finish; any unit ends the whole simulation.
+        self.sim_finish = SimFinish()
 
         # I2C --------------------------------------------------------------------------------------
         if with_i2c:

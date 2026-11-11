@@ -428,6 +428,12 @@ _overlay_handlers = {
         'node': 'clock',
         'soc_props': ['#clock-cells = <1>;'],
     },
+    'sim_finish': {
+        'handler': peripheral_handler,
+        'alias': 'finish0',
+        'compatible': 'litex,sim-finish',
+        'node': 'finish',
+    },
     'main_ram': {
         'handler': ram_handler,
         'alias': 'ram0',
