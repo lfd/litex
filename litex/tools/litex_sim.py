@@ -75,13 +75,13 @@ def _make_io(qpx_max_units, units):
             # uint8/16/32 by width, and a narrower pad reads its neighbours.
             ("qpx_chan", i,
                 Subsignal("valid", Pins(32)),
-                Subsignal("busy", Pins(32)),
                 *[Subsignal(f"prof_{c}", Pins(32))
                   for c in range(qpx_channels)],
                 *[Subsignal(f"frame_{c}", Pins(32))
                   for c in range(qpx_channels)],
                 Subsignal("tick_lo", Pins(32)),
                 Subsignal("tick_hi", Pins(32)),
+                Subsignal("busy", Pins(32)),
                 *[Subsignal(f"ro_result_{k}", Pins(32))
                   for k in range(qpx_ro_count)],
                 *[Subsignal(f"ro_valid_{k}", Pins(32))
@@ -362,13 +362,13 @@ class SimSoC(SoCCore):
                 for c, p in enumerate(self.qpx.event_frame)]
             self.comb += ev.tick_lo.eq(self.qpx.event_tick[:32])
             self.comb += ev.tick_hi.eq(self.qpx.event_tick[32:])
-            self.comb += self.qpx.busy.eq(ev.busy)
 
             # The results and busy lines the qpx module drives back.
             self.comb += [self.qpx.ro_result[k].eq(getattr(ev, f"ro_result_{k}"))
                 for k in range(len(self.qpx.ro_result))]
             self.comb += [self.qpx.ro_valid[k].eq(getattr(ev, f"ro_valid_{k}"))
                 for k in range(len(self.qpx.ro_valid))]
+            self.comb += self.qpx.busy.eq(ev.busy)
 
         # SDRAM ------------------------------------------------------------------------------------
         if not self.integrated_main_ram_size and with_sdram:
@@ -608,6 +608,7 @@ def sim_args(parser):
     # Unit count, d_pub, the hub port and the QPX clock come from
     # --qpx-config, not from here.
     parser.add_argument("--qpx-clk-ratio", type=int, default=4, help="QPX clock as a multiple of the sys clock. The QPX clock is the system's tick_hz, so this is what the sys clock is divided down from it; it also sets the simulation timebase, so every step costs proportionally (default: 4).")
+    parser.add_argument("--qpx-vsim", default=None, help="Directory holding the qpx sim module (see the qpx tree's srcs/qpx-vsim); it is built from there rather than from LiteX.")
 
     # UART.
     parser.add_argument("--uart-tcp",      action="store_true",            help="Use serial2tcp external module for UART.")
@@ -904,6 +905,24 @@ def main():
 
         units.append(unit)
 
+    # One qpx module for the whole system: the T=0 line, every unit's link
+    # seam (the state mirror, D_pub commit latency) and every unit's channel
+    # seam (the played pulses leave Verilator through a single reader, so
+    # the stream is ordered across units; readouts answer D_ro after their
+    # arm). tickfirst, so T=0 is coherent before eval at the edge. One
+    # control channel routes to the parts inside (doc/QCP.md).
+    if hasattr(units[0], "qpx"):
+        # The C module reads the system itself; the rest is what was built.
+        qpx_args = {"config":   os.path.abspath(args.qpx_config),
+                    "segments": max_units,
+                    "tick_hz":  tick_hz}
+        sim_config.add_module("qpx",
+            [("qpx_t0", 0)] +
+            [("qpx_link", i) for i in range(unit_count)] +
+            [("qpx_chan", i) for i in range(unit_count)],
+            clocks=("qpx_clk", 0), tickfirst=True,
+            args=qpx_args)
+
     soc          = units[0]
     extra_units = units[1:]
 
@@ -966,10 +985,14 @@ def main():
         from litex.gen import LiteXContext
         LiteXContext.top = top
 
+        vsim = os.path.abspath(args.qpx_vsim) if args.qpx_vsim else None
+
         soc.platform.build(top,
             build_dir        = builder.gateware_dir,
             build_name       = "sim",
             sim_config       = sim_config,
+            extra_mods       = [os.path.basename(vsim)] if vsim else None,
+            extra_mods_path  = os.path.dirname(vsim) if vsim else "",
             interactive      = not args.non_interactive,
             video            = args.with_video_framebuffer or args.with_video_terminal or args.with_video_colorbars,
             pre_run_callback = pre_run_callback,
