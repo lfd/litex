@@ -316,17 +316,18 @@ class SimSoC(SoCCore):
                 linker = True,
                 cached = False,
             ))
+            # Not linker regions: VexiiRiscv only generates PMAs for regions
+            # forwarded to it, and linker regions are filtered out. Without a
+            # PMA every buffer access raises a store/load access fault.
             ethmac_rx_region = SoCRegion(
                 origin = self.bus.regions["ethmac"].origin + 0,
                 size   = ethmac_rx_region_size,
-                linker = True,
                 cached = False,
             )
             self.bus.add_slave(name="ethmac_rx", slave=ethmac.bus_rx, region=ethmac_rx_region)
             ethmac_tx_region = SoCRegion(
                 origin = self.bus.regions["ethmac"].origin + ethmac_rx_region_size,
                 size   = ethmac_tx_region_size,
-                linker = True,
                 cached = False,
             )
             self.bus.add_slave(name="ethmac_tx", slave=ethmac.bus_tx, region=ethmac_tx_region)
