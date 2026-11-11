@@ -229,11 +229,20 @@ class SimSoC(SoCCore):
             self.bus.add_master(name="uartbone", master=self.uartbone.wishbone)
 
         # BIOS Config ------------------------------------------------------------------------------
-        # FIXME: Expose?
+        # Trimmed for simulation. --sdram-init already sets ROM_BOOT_ADDRESS to
+        # the image (grinch) and SDRAM_TEST_DISABLE to skip the memtest, so the
+        # remaining boot-time cost is the BIOS's own waits:
+        #   NO_DELAYS   - zero the serialboot ACK/CMD timeouts (a quarter-second
+        #                 of simulated cycles each) so it falls straight through
+        #                 to romboot.
+        #   NO_CRC      - skip the BIOS ROM CRC pass.
+        #   NO_BUILD_TIME - reproducible BIOS (no timestamp), avoids rebuilds.
+        # NO_PROMPT is left off so the BIOS prompt stays available on a boot
+        # failure; the success path never reaches it.
         #self.add_config("BIOS_NO_PROMPT")
-        #self.add_config("BIOS_NO_DELAYS")
-        #self.add_config("BIOS_NO_BUILD_TIME")
-        #self.add_config("BIOS_NO_CRC")
+        self.add_config("BIOS_NO_DELAYS")
+        self.add_config("BIOS_NO_BUILD_TIME")
+        self.add_config("BIOS_NO_CRC")
 
         # QPX Execution Engine ----------------------------------------------------------------------
         # The engine's register window, a Wishbone slave on the SoC bus.
