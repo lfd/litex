@@ -736,12 +736,6 @@ def main():
         soc.add_constant("ROM_BOOT_ADDRESS", ram_boot_address)
         soc.add_constant("ROM_BOOT_DTB_ADDRESS",
             0 if args.rom_boot_dtb is None else int(args.rom_boot_dtb, 0))
-    if args.with_ethernet and (not args.with_etherbone): # FIXME: Remove.
-        for i in range(4):
-            soc.add_constant("LOCALIP{}".format(i+1), int(args.local_ip.split(".")[i]))
-        for i in range(4):
-            soc.add_constant("REMOTEIP{}".format(i+1), int(args.remote_ip.split(".")[i]))
-
     # Build/Run ------------------------------------------------------------------------------------
     qemu_proc = None
     socat_proc = None
