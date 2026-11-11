@@ -46,119 +46,131 @@ from liteeth.frontend.etherbone import LiteEthEtherbone
 
 # IOs ----------------------------------------------------------------------------------------------
 
-_io = [
-    # Clk / Rst.
-    ("sys_clk", 0, Pins(1)),
-    ("sys_rst", 0, Pins(1)),
+def _make_io(units):
+    io = []
+    for i, unit in enumerate(units):
+        io += [
+            ("sys_clk", i, Pins(1)),
+            ("sys_rst", i, Pins(1)),
 
-    # Serial.
-    ("serial", 0,
-        Subsignal("source_valid", Pins(1)),
-        Subsignal("source_ready", Pins(1)),
-        Subsignal("source_data",  Pins(8)),
+            ("serial", i,
+                Subsignal("source_valid", Pins(1)),
+                Subsignal("source_ready", Pins(1)),
+                Subsignal("source_data",  Pins(8)),
+                Subsignal("sink_valid",   Pins(1)),
+                Subsignal("sink_ready",   Pins(1)),
+                Subsignal("sink_data",    Pins(8)),
+            ),
 
-        Subsignal("sink_valid",   Pins(1)),
-        Subsignal("sink_ready",   Pins(1)),
-        Subsignal("sink_data",    Pins(8)),
-    ),
+            # A second serial line, so the host bridge does not have to take
+            # the console's. A board has one wire and must choose; here the
+            # pads cost nothing.
+            ("uartbone", i,
+                Subsignal("source_valid", Pins(1)),
+                Subsignal("source_ready", Pins(1)),
+                Subsignal("source_data",  Pins(8)),
+                Subsignal("sink_valid",   Pins(1)),
+                Subsignal("sink_ready",   Pins(1)),
+                Subsignal("sink_data",    Pins(8)),
+            ),
 
-    # Ethernet (Stream Endpoint).
-    ("eth_clocks", 0,
-        Subsignal("tx", Pins(1)),
-        Subsignal("rx", Pins(1)),
-    ),
-    ("eth", 0,
-        Subsignal("source_valid", Pins(1)),
-        Subsignal("source_ready", Pins(1)),
-        Subsignal("source_data",  Pins(8)),
+            # Ethernet (Stream Endpoint).
+            ("eth_clocks", i,
+                Subsignal("tx", Pins(1)),
+                Subsignal("rx", Pins(1)),
+            ),
+            ("eth", i,
+                Subsignal("source_valid", Pins(1)),
+                Subsignal("source_ready", Pins(1)),
+                Subsignal("source_data",  Pins(8)),
+                Subsignal("sink_valid",   Pins(1)),
+                Subsignal("sink_ready",   Pins(1)),
+                Subsignal("sink_data",    Pins(8)),
+            ),
 
-        Subsignal("sink_valid",   Pins(1)),
-        Subsignal("sink_ready",   Pins(1)),
-        Subsignal("sink_data",    Pins(8)),
-    ),
+            # Ethernet (XGMII).
+            ("xgmii_eth", i,
+                Subsignal("rx_data", Pins(64)),
+                Subsignal("rx_ctl",  Pins(8)),
+                Subsignal("tx_data", Pins(64)),
+                Subsignal("tx_ctl",  Pins(8)),
+            ),
 
-    # Ethernet (XGMII).
-    ("xgmii_eth", 0,
-        Subsignal("rx_data",      Pins(64)),
-        Subsignal("rx_ctl",       Pins(8)),
-        Subsignal("tx_data",      Pins(64)),
-        Subsignal("tx_ctl",       Pins(8)),
-    ),
+            # Ethernet (GMII).
+            ("gmii_eth", i,
+                Subsignal("rx_data", Pins(8)),
+                Subsignal("rx_dv",   Pins(1)),
+                Subsignal("rx_er",   Pins(1)),
+                Subsignal("tx_data", Pins(8)),
+                Subsignal("tx_en",   Pins(1)),
+                Subsignal("tx_er",   Pins(1)),
+            ),
 
-    # Ethernet (GMII).
-    ("gmii_eth", 0,
-        Subsignal("rx_data",      Pins(8)),
-        Subsignal("rx_dv",        Pins(1)),
-        Subsignal("rx_er",        Pins(1)),
-        Subsignal("tx_data",      Pins(8)),
-        Subsignal("tx_en",        Pins(1)),
-        Subsignal("tx_er",        Pins(1)),
-    ),
+            # I2C.
+            ("i2c", i,
+                Subsignal("scl",     Pins(1)),
+                Subsignal("sda_out", Pins(1)),
+                Subsignal("sda_in",  Pins(1)),
+            ),
 
-    # I2C.
-    ("i2c", 0,
-        Subsignal("scl",     Pins(1)),
-        Subsignal("sda_out", Pins(1)),
-        Subsignal("sda_in",  Pins(1)),
-    ),
+            # SPI-Flash (X1).
+            ("spiflash", i,
+                Subsignal("cs_n", Pins(1)),
+                Subsignal("clk",  Pins(1)),
+                Subsignal("mosi", Pins(1)),
+                Subsignal("miso", Pins(1)),
+                Subsignal("wp",   Pins(1)),
+                Subsignal("hold", Pins(1)),
+            ),
 
-    # SPI-Flash (X1).
-    ("spiflash", 0,
-        Subsignal("cs_n", Pins(1)),
-        Subsignal("clk",  Pins(1)),
-        Subsignal("mosi", Pins(1)),
-        Subsignal("miso", Pins(1)),
-        Subsignal("wp",   Pins(1)),
-        Subsignal("hold", Pins(1)),
-    ),
+            # SPI-Flash (X4).
+            ("spiflash4x", i,
+                Subsignal("cs_n", Pins(1)),
+                Subsignal("clk",  Pins(1)),
+                Subsignal("dq",   Pins(4)),
+            ),
 
-    # SPI-Flash (X4).
-    ("spiflash4x", 0,
-        Subsignal("cs_n", Pins(1)),
-        Subsignal("clk",  Pins(1)),
-        Subsignal("dq",   Pins(4)),
-    ),
+            # Tristate GPIOs (for sim control/status).
+            ("gpio", i,
+                Subsignal("oe", Pins(32)),
+                Subsignal("o",  Pins(32)),
+                Subsignal("i",  Pins(32)),
+            ),
 
-    # Tristate GPIOs (for sim control/status).
-    ("gpio", 0,
-        Subsignal("oe", Pins(32)),
-        Subsignal("o",  Pins(32)),
-        Subsignal("i",  Pins(32)),
-    ),
+            # JTAG.
+            ("jtag", i,
+                Subsignal("tck", Pins(1)),
+                Subsignal("tms", Pins(1)),
+                Subsignal("tdi", Pins(1)),
+                Subsignal("tdo", Pins(1)),
+                Subsignal("ntrst", Pins(1)),
+            ),
 
-    # JTAG.
-    ("jtag", 0,
-        Subsignal("tck", Pins(1)),
-        Subsignal("tms", Pins(1)),
-        Subsignal("tdi", Pins(1)),
-        Subsignal("tdo", Pins(1)),
-        Subsignal("ntrst", Pins(1)),
-    ),
+            # SWD (three-wire SWDIO: the sim drives the wires directly, no IOBUF).
+            ("swd", i,
+                Subsignal("swclk",    Pins(1)),
+                Subsignal("swdio_i",  Pins(1)),
+                Subsignal("swdio_o",  Pins(1)),
+                Subsignal("swdio_oe", Pins(1)),
+            ),
 
-    # SWD (three-wire SWDIO: the sim drives the wires directly, no IOBUF).
-    ("swd", 0,
-        Subsignal("swclk",    Pins(1)),
-        Subsignal("swdio_i",  Pins(1)),
-        Subsignal("swdio_o",  Pins(1)),
-        Subsignal("swdio_oe", Pins(1)),
-    ),
-
-    # Video (VGA).
-    ("vga", 0,
-        Subsignal("hsync", Pins(1)),
-        Subsignal("vsync", Pins(1)),
-        Subsignal("de",    Pins(1)),
-        Subsignal("r",     Pins(8)),
-        Subsignal("g",     Pins(8)),
-        Subsignal("b",     Pins(8)),
-    )
-]
+            # Video (VGA).
+            ("vga", i,
+                Subsignal("hsync", Pins(1)),
+                Subsignal("vsync", Pins(1)),
+                Subsignal("de",    Pins(1)),
+                Subsignal("r",     Pins(8)),
+                Subsignal("g",     Pins(8)),
+                Subsignal("b",     Pins(8)),
+            ),
+        ]
+    return io
 
 # Platform -----------------------------------------------------------------------------------------
 
 class Platform(SimPlatform):
-    def __init__(self):
-        SimPlatform.__init__(self, "SIM", _io)
+    def __init__(self, units):
+        SimPlatform.__init__(self, "SIM", _make_io(units))
 
 # Simulation SoC -----------------------------------------------------------------------------------
 
@@ -166,6 +178,9 @@ class SimSoC(SoCCore):
     supported_ethernet_phy_models = ["sim", "xgmii", "gmii"]
 
     def __init__(self,
+        platform               = None,
+        unit_count             = 1,
+        unit_index             = 0,
         with_sdram             = False,
         with_sdram_bist        = False,
         with_ethernet          = False,
@@ -189,8 +204,6 @@ class SimSoC(SoCCore):
         with_video_framebuffer = False,
         with_video_terminal    = False,
         with_video_colorbars   = False,
-        sim_debug              = False,
-        trace_reset_on         = False,
         with_jtag              = False,
         with_swd               = False,
         min_l2_data_width      = 128,
@@ -198,7 +211,7 @@ class SimSoC(SoCCore):
         l2_refill_bypass       = False,
         qpx_unit               = None,
         qpx_max_units          = None,
-        qpx_verilog            = None,
+        sys_clk_freq           = None,
         **kwargs):
 
         if (not isinstance(min_l2_data_width, int) or min_l2_data_width < 32 or
@@ -206,25 +219,37 @@ class SimSoC(SoCCore):
             raise ValueError("min_l2_data_width must be a power of two of at least 32 bits.")
 
         # Platform ---------------------------------------------------------------------------------
-        platform = Platform()
+        if platform is None:
+            raise ValueError("SimSoC needs a platform; its pad counts come "
+                             "from --qpx-config, never from a default")
 
         # Parameters -------------------------------------------------------------------------------
-        sys_clk_freq = int(1e6)
+        # Derived from the system's tick_hz in main(), never defaulted here: it
+        # reaches the DTS as clock-frequency and timebase-frequency, so a
+        # guess would put a wrong second into the kernel's hands.
+        if sys_clk_freq is None:
+            raise ValueError("SimSoC needs sys_clk_freq; it comes from "
+                             "--qpx-config and --qpx-clk-ratio")
+
+        # Before SoCCore builds the CPU: add_soc_components() reads this back
+        # to know which board of the system it is wiring.
+        self.unit_index = unit_index
 
         # CRG --------------------------------------------------------------------------------------
-        self.crg = CRG(platform.request("sys_clk"))
+        self.crg = CRG(platform.request("sys_clk", unit_index))
 
         # SoCCore ----------------------------------------------------------------------------------
         SoCCore.__init__(self, platform, clk_freq=sys_clk_freq,
             ident = "LiteX Simulation",
+            uart_pads = platform.request("serial", unit_index),
             **kwargs)
 
         # UARTBone ---------------------------------------------------------------------------------
-        # A host bridge on the simulated serial port (--uart-name=uartbone or crossover+uartbone):
-        # litex_server --uart reaches it through the PTY of --uart-pty.
+        # A host bridge, on its own line so the console keeps hers: reach it
+        # with litex_server --uart --uart-port=socket://localhost:<port>.
         if with_uartbone:
             from litex.soc.cores.uart import RS232PHYModel, UARTBone
-            self.uartbone_phy = RS232PHYModel(platform.request("serial"))
+            self.uartbone_phy = RS232PHYModel(platform.request("uartbone", unit_index))
             self.uartbone     = UARTBone(
                 phy           = self.uartbone_phy,
                 clk_freq      = sys_clk_freq,
@@ -258,7 +283,6 @@ class SimSoC(SoCCore):
             ))
             self.comb += self.cpu.interrupt[QPX_IRQ].eq(self.qpx.irq)
             self.add_constant("qpx_irq", QPX_IRQ)
-            add_qpx_sources(platform, qpx_verilog)
 
         # SDRAM ------------------------------------------------------------------------------------
         if not self.integrated_main_ram_size and with_sdram:
@@ -300,12 +324,12 @@ class SimSoC(SoCCore):
         # Ethernet / Etherbone PHY -----------------------------------------------------------------
         if with_ethernet or with_etherbone:
             if ethernet_phy_model == "sim":
-                self.ethphy = LiteEthPHYModel(self.platform.request("eth", 0))
+                self.ethphy = LiteEthPHYModel(self.platform.request("eth", unit_index))
                 self.add_constant("HW_PREAMBLE_CRC");
             elif ethernet_phy_model == "xgmii":
-                self.ethphy = LiteEthPHYXGMII(None, self.platform.request("xgmii_eth", 0), model=True)
+                self.ethphy = LiteEthPHYXGMII(None, self.platform.request("xgmii_eth", unit_index), model=True)
             elif ethernet_phy_model == "gmii":
-                self.ethphy = LiteEthPHYGMII(None, self.platform.request("gmii_eth", 0), model=True)
+                self.ethphy = LiteEthPHYGMII(None, self.platform.request("gmii_eth", unit_index), model=True)
             else:
                 raise ValueError("Unknown Ethernet PHY model: {}.".format(ethernet_phy_model))
 
@@ -371,12 +395,12 @@ class SimSoC(SoCCore):
 
         # I2C --------------------------------------------------------------------------------------
         if with_i2c:
-            pads = platform.request("i2c", 0)
+            pads = platform.request("i2c", unit_index)
             self.i2c = I2CMasterSim(pads)
 
         # JTAG -------------------------------------------------------------------------------------
         if with_jtag:
-            jtag_pads = platform.request("jtag")
+            jtag_pads = platform.request("jtag", unit_index)
             self.cpu.add_jtag(jtag_pads)
 
         # SWD --------------------------------------------------------------------------------------
@@ -402,30 +426,24 @@ class SimSoC(SoCCore):
 
         # GPIO --------------------------------------------------------------------------------------
         if with_gpio:
-            self.gpio = GPIOTristate(platform.request("gpio"), with_irq=True)
+            self.gpio = GPIOTristate(platform.request("gpio", unit_index), with_irq=True)
             self.irq.add("gpio", use_loc_if_exists=True)
 
         # Video Framebuffer ------------------------------------------------------------------------
         if with_video_framebuffer:
-            video_pads = platform.request("vga")
+            video_pads = platform.request("vga", unit_index)
             self.submodules.videophy = VideoGenericPHY(video_pads)
             self.add_video_framebuffer(phy=self.videophy, timings="640x480@60Hz", format="rgb888")
 
         # Video Terminal ---------------------------------------------------------------------------
         if with_video_terminal:
-            self.submodules.videophy = VideoGenericPHY(platform.request("vga"))
+            self.submodules.videophy = VideoGenericPHY(platform.request("vga", unit_index))
             self.add_video_terminal(phy=self.videophy, timings="640x480@60Hz")
 
         # Video test pattern -----------------------------------------------------------------------
         if with_video_colorbars:
-            self.submodules.videophy = VideoGenericPHY(platform.request("vga"))
+            self.submodules.videophy = VideoGenericPHY(platform.request("vga", unit_index))
             self.add_video_colorbars(phy=self.videophy, timings="640x480@60Hz")
-
-        # Simulation debugging ----------------------------------------------------------------------
-        if sim_debug:
-            platform.add_debug(self, reset=1 if trace_reset_on else 0)
-        else:
-            self.comb += platform.trace.eq(1)
 
         # Analyzer ---------------------------------------------------------------------------------
         if with_analyzer:
@@ -501,10 +519,14 @@ def sim_args(parser):
     parser.add_argument("--rom-init",             default=None,            help="ROM init file (.bin or .json).")
     parser.add_argument("--ram-init",             default=None,            help="RAM init file (.bin or .json).")
 
+    # Unit count, d_pub, the hub port and the QPX clock come from
+    # --qpx-config, not from here.
+    parser.add_argument("--qpx-clk-ratio", type=int, default=4, help="QPX clock as a multiple of the sys clock. The QPX clock is the system's tick_hz, so this is what the sys clock is divided down from it; it also sets the simulation timebase, so every step costs proportionally (default: 4).")
 
     # UART.
     parser.add_argument("--uart-tcp",      action="store_true",            help="Use serial2tcp external module for UART.")
-    parser.add_argument("--uart-tcp-port", type=int, default=1234,         help="TCP port for serial2tcp (default: 1234).")
+    parser.add_argument("--uart-tcp-port", type=int, default=2000,         help="TCP base port for the consoles; unit i listens on base+i (default: 2000).")
+    parser.add_argument("--uartbone-tcp-port", type=int, default=3000,     help="TCP base port for the host bridges; unit i listens on base+i (default: 3000).")
     parser.add_argument("--uart-pty",      action="store_true",            help="Create a PTY bridged to the UART TCP port (requires socat); with --uart-name=crossover+uartbone, litex_server --uart on this PTY is a host bridge.")
     parser.add_argument("--uart-pty-path", default="/tmp/litex_pty0",      help="Path for UART PTY (default: /tmp/litex_pty0).")
 
@@ -582,18 +604,9 @@ def main():
     soc_kwargs = soc_core_argdict(args)
     qemu_enabled = qemu_configure(args, parser, soc_kwargs)
 
-    # The engine takes its shape from the machine config.
-    if getattr(args, "qpx_config", None):
-        system, units_cfg = load_qpx_config(args.qpx_config)
-        soc_kwargs["qpx_unit"]      = units_cfg[0]
-        soc_kwargs["qpx_max_units"] = max(int(k) for k in system["nodes"]) + 1
-        soc_kwargs["qpx_verilog"]   = args.qpx_verilog
-
-    sys_clk_freq = int(1e6)
     sim_config           = SimConfig()
     sim_speed_interfaces = []
     sim_speed_console    = False
-    sim_config.add_clocker("sys_clk", freq_hz=sys_clk_freq)
     uart_pty_cmd         = None
 
     # Configuration --------------------------------------------------------------------------------
@@ -601,39 +614,41 @@ def main():
     # UART.
     uart_name     = soc_kwargs["uart_name"]
     with_uartbone = soc_kwargs.pop("with_uartbone", False) or uart_name in ["uartbone", "crossover+uartbone"]
-    if with_uartbone:
-        # The simulated serial port becomes the host bridge (--with-uartbone, --uart-name=uartbone or
-        # crossover+uartbone), reached with litex_server --uart on the PTY (--uart-pty) or on the TCP
-        # port (--uart-tcp); the CPU console, if any, is the crossover UART (litex_term crossover).
-        if not (args.uart_tcp or args.uart_pty):
-            parser.error("UARTBone in simulation requires --uart-pty (or --uart-tcp).")
-        soc_kwargs["uart_name"] = "crossover"
-        if uart_name == "uartbone":
-            soc_kwargs["with_uart"] = False
+    # The bridge has a line of its own here, so the console is never the one
+    # that has to move: upstream's crossover is for a board with one wire.
+    if uart_name in ["uartbone", "crossover+uartbone"]:
+        soc_kwargs["uart_name"] = "sim"
     elif uart_name == "serial":
         soc_kwargs["uart_name"] = "sim"
-    if with_uartbone or uart_name == "serial":
-        # TCP-based UART bridge (serial2tcp).
-        if args.uart_tcp or args.uart_pty:
-            port = args.uart_tcp_port
-            sim_config.add_module("serial2tcp", "serial", args={"port": port})
-            # PTY (socat started when the simulation runs, stopped on exit).
-            if args.uart_pty:
-                port     = args.uart_tcp_port
-                pty_path = args.uart_pty_path
-                uart_pty_cmd = ["socat", f"pty,link={pty_path},raw,echo=0", f"tcp:127.0.0.1:{port},forever,interval=0.1"]
-        # Console (stdin/stdout) UART bridge (serial2console).
-        else:
-            sim_config.add_module("serial2console", "serial")
-            sim_speed_interfaces.append("serial")
-            sim_speed_console = True
+    # The serial modules are bound per unit, in the unit loop below.
 
     # QEMU co-simulation bridge.
     if qemu_enabled:
         qemu_add_sim_modules(sim_config, args, parser)
 
-    # Create config SoC that will be used to prepare/configure real one.
-    conf_soc = SimSoC(**soc_kwargs)
+    system, units_cfg = load_qpx_config(args.qpx_config)
+    sim_cfg = system.get("sim", {})
+    unit_count = len(units_cfg)
+    # The mirror is as wide as the highest node, which bakes the port widths.
+    max_units = max(int(k) for k in system["nodes"]) + 1
+
+    # The system states the QPX clock (tick_hz), and the ratio says how the
+    # sys clock sits under it. Only the ratio costs simulation time, so it
+    # stays a knob; what the two of them pin is what the CPU is then told it
+    # is, all the way into the DTS. An inexact division would be a sys clock
+    # the system does not describe.
+    tick_hz = system["tick_hz"]
+    if tick_hz % args.qpx_clk_ratio:
+        parser.error(f"tick_hz {tick_hz} is not a multiple of "
+                     f"--qpx-clk-ratio {args.qpx_clk_ratio}")
+    sys_clk_freq = tick_hz // args.qpx_clk_ratio
+    soc_kwargs["sys_clk_freq"] = sys_clk_freq
+
+    def make_platform():
+        return Platform(units_cfg)
+
+    # A resource can only be requested once, so this throwaway gets its own.
+    conf_soc = SimSoC(platform=make_platform(), **soc_kwargs)
 
     # ROM.
     if args.rom_init:
@@ -643,8 +658,9 @@ def main():
         )
 
     # RAM / SDRAM.
-    ram_boot_address = None
-    main_ram_init = []
+    ram_boot_address  = None
+    main_ram_init     = []
+    shared_sdram_init = None
     if args.integrated_main_ram_size:
         if args.ram_init is not None:
             main_ram_init = get_mem_data(args.ram_init,
@@ -666,40 +682,23 @@ def main():
         soc_kwargs["l2_refill_bypass"] = args.l2_refill_bypass
         if args.sdram_from_spd_dump:
             soc_kwargs["sdram_spd_data"] = parse_spd_hexdump(args.sdram_from_spd_dump)
-        if args.sdram_init is not None:
-            soc_kwargs["sdram_init"] = get_mem_data(args.sdram_init,
+        # A "{unit}" in the path selects a per-unit SDRAM image, resolved in
+        # the unit loop below so each unit's memory can differ (e.g. a
+        # per-unit device tree); without it every unit shares one image. The
+        # boot address is read from the first unit's file, identical across
+        # them. sdram_init is passed per unit in the loop, never via
+        # soc_kwargs.
+        def read_sdram_init(path):
+            return get_mem_data(path,
                 data_width = conf_soc.bus.data_width,
                 endianness = conf_soc.cpu.endianness,
                 offset     = conf_soc.mem_map["main_ram"]
             )
+        if args.sdram_init is not None and "{unit}" not in args.sdram_init:
+            shared_sdram_init = read_sdram_init(args.sdram_init)
             ram_boot_address = get_boot_address(args.sdram_init)
-
-    # Ethernet.
-    if args.with_ethernet or args.with_etherbone:
-        if args.ethernet_phy_model == "sim":
-            sim_config.add_module("ethernet", "eth", args={"interface": "tap0", "ip": args.remote_ip})
-        elif args.ethernet_phy_model == "xgmii":
-            sim_config.add_module("xgmii_ethernet", "xgmii_eth", args={"interface": "tap0", "ip": args.remote_ip})
-        elif args.ethernet_phy_model == "gmii":
-            sim_config.add_module("gmii_ethernet", "gmii_eth", args={"interface": "tap0", "ip": args.remote_ip})
-        else:
-            raise ValueError("Unknown Ethernet PHY model: " + args.ethernet_phy_model)
-
-    # I2C.
-    if args.with_i2c:
-        sim_config.add_module("spdeeprom", "i2c")
-
-    # JTAG
-    if args.with_jtagremote:
-        sim_config.add_module("jtagremote", "jtag", args={'port': 44853})
-
-    # SWD
-    if args.with_swdremote:
-        sim_config.add_module("swdremote", "swd", args={'port': 44854})
-
-    # Video.
-    if args.with_video_framebuffer or args.with_video_terminal or args.with_video_colorbars:
-        sim_config.add_module("video", "vga", args={"render_on_vsync": args.video_vsync})
+        elif args.sdram_init is not None:
+            ram_boot_address = get_boot_address(args.sdram_init.format(unit=0))
 
     # Simulation speed reporting.
     if args.sim_speed:
@@ -709,31 +708,106 @@ def main():
             "console"    : sim_speed_console,
         })
 
-    # SoC ------------------------------------------------------------------------------------------
-    soc = SimSoC(
-        with_sdram             = args.with_sdram,
-        with_sdram_bist        = args.with_sdram_bist,
-        with_ethernet          = args.with_ethernet,
-        ethernet_phy_model     = args.ethernet_phy_model,
-        ethernet_local_ip      = args.local_ip,
-        ethernet_remote_ip     = args.remote_ip,
-        with_etherbone         = args.with_etherbone,
-        with_uartbone          = with_uartbone,
-        with_analyzer          = args.with_analyzer,
-        with_i2c               = args.with_i2c,
-        with_jtag              = args.with_jtagremote,
-        with_swd               = args.with_swdremote,
-        with_sdcard            = args.with_sdcard or (args.sdcard_image is not None),
-        sdcard_image           = args.sdcard_image,
-        with_spi_flash         = args.with_spi_flash,
-        with_gpio              = args.with_gpio,
-        with_video_framebuffer = args.with_video_framebuffer,
-        with_video_terminal    = args.with_video_terminal,
-        with_video_colorbars   = args.with_video_colorbars,
-        sim_debug              = args.sim_debug,
-        trace_reset_on         = int(float(args.trace_start)) > 0 or int(float(args.trace_end)) > 0,
-        spi_flash_init         = None if args.spi_flash_init is None else get_mem_data(args.spi_flash_init, endianness="big"),
-        **soc_kwargs)
+    # Units -----------------------------------------------------------------------------------------
+    # One port per unit, base plus unit id, so nothing has to be looked up:
+    # by default the console of unit i is 2000+i and its host bridge 3000+i.
+    JTAG_BASE_PORT             = 44853
+    # 100 above JTAG's: with one port per unit, 44854 (upstream's single-unit
+    # SWD port) is unit 1's JTAG port.
+    SWD_BASE_PORT              = 44953
+
+    units = []
+    platform = make_platform()
+
+    # One netlist per variant of unit; every unit of that variant shares it.
+    add_qpx_sources(platform, args.qpx_verilog)
+
+    for i in range(unit_count):
+        if args.sdram_init is not None and "{unit}" in args.sdram_init:
+            unit_sdram_init = read_sdram_init(args.sdram_init.format(unit=i))
+        elif shared_sdram_init is not None:
+            unit_sdram_init = shared_sdram_init
+        else:
+            unit_sdram_init = []
+        unit = SimSoC(
+            platform               = platform,
+            unit_index             = i,
+            qpx_unit               = units_cfg[i],
+            qpx_max_units          = max_units,
+            sdram_init             = unit_sdram_init,
+            with_sdram             = args.with_sdram,
+            with_sdram_bist        = args.with_sdram_bist,
+            with_ethernet          = args.with_ethernet,
+            ethernet_phy_model     = args.ethernet_phy_model,
+            ethernet_local_ip      = args.local_ip,
+            ethernet_remote_ip     = args.remote_ip,
+            with_etherbone         = args.with_etherbone,
+            with_uartbone          = with_uartbone,
+            with_analyzer          = args.with_analyzer,
+            with_i2c               = args.with_i2c,
+            with_jtag              = args.with_jtagremote,
+            with_swd               = args.with_swdremote,
+            with_sdcard            = args.with_sdcard or (args.sdcard_image is not None),
+            sdcard_image           = args.sdcard_image,
+            with_spi_flash         = args.with_spi_flash,
+            with_gpio              = args.with_gpio,
+            with_video_framebuffer = args.with_video_framebuffer,
+            with_video_terminal    = args.with_video_terminal,
+            with_video_colorbars   = args.with_video_colorbars,
+            spi_flash_init         = None if args.spi_flash_init is None else get_mem_data(args.spi_flash_init, endianness="big"),
+            **soc_kwargs,
+        )
+        sim_config.add_clocker(("sys_clk", i), freq_hz=sys_clk_freq)
+
+        if i == 0 and not (args.uart_tcp or args.uart_pty):
+            sim_config.add_module("serial2console", ("serial", i))
+            sim_speed_interfaces.append(("serial", i))
+            sim_speed_console = True
+        else:
+            port = args.uart_tcp_port + i
+            sim_config.add_module("serial2tcp", ("serial", i), clocks=("sys_clk", i), args={"port": port})
+            # PTY (socat started when the simulation runs, stopped on exit).
+            if i == 0 and args.uart_pty:
+                pty_path = args.uart_pty_path
+                uart_pty_cmd = ["socat", f"pty,link={pty_path},raw,echo=0", f"tcp:127.0.0.1:{port},forever,interval=0.1"]
+
+        if with_uartbone:
+            sim_config.add_module("serial2tcp", ("uartbone", i), clocks=("sys_clk", i),
+                args={"port": args.uartbone_tcp_port + i})
+
+        if args.with_i2c:
+            sim_config.add_module("spdeeprom", ("i2c", i), clocks=("sys_clk", i))
+        if args.with_jtagremote:
+            sim_config.add_module("jtagremote", ("jtag", i), clocks=("sys_clk", i),
+                args={"port": JTAG_BASE_PORT + i})
+        if args.with_swdremote:
+            sim_config.add_module("swdremote", ("swd", i), clocks=("sys_clk", i),
+                args={"port": SWD_BASE_PORT + i})
+
+        if args.with_ethernet or args.with_etherbone:
+            tap = sim_cfg["units"][str(i)]["tap"]
+            # No address: the taps are bridged and the bridge carries it.
+            if args.ethernet_phy_model == "sim":
+                sim_config.add_module("ethernet", ("eth", i), clocks=("sys_clk", i),
+                    args={"interface": tap})
+            elif args.ethernet_phy_model == "xgmii":
+                sim_config.add_module("xgmii_ethernet", ("xgmii_eth", i), clocks=("sys_clk", i),
+                    args={"interface": tap, "ip": args.remote_ip})
+            elif args.ethernet_phy_model == "gmii":
+                sim_config.add_module("gmii_ethernet", ("gmii_eth", i), clocks=("sys_clk", i),
+                    args={"interface": tap, "ip": args.remote_ip})
+            else:
+                raise ValueError("Unknown Ethernet PHY model: " + args.ethernet_phy_model)
+
+        if args.with_video_framebuffer or args.with_video_terminal or args.with_video_colorbars:
+            sim_config.add_module("video", ("vga", i), clocks=("sys_clk", i),
+                args={"render_on_vsync": args.video_vsync})
+
+        units.append(unit)
+
+    soc          = units[0]
+    extra_units = units[1:]
+
     if args.qemu_shared_ram_enabled:
         qemu_add_shared_ram(
             soc        = soc,
@@ -775,11 +849,33 @@ def main():
 
     builder = Builder(soc, **parser.builder_argdict)
     try:
-        builder.build(
+        builder.build(build=False, run=False)
+
+        top = Module()
+        top.submodules.unit_0 = soc
+        for i, unit in enumerate(extra_units, start=1):
+            unit.rom.mem.init = soc.rom.mem.init
+            unit.finalize()
+            setattr(top.submodules, f"unit_{i}", unit)
+
+        if args.sim_debug:
+            trace_reset_on = int(float(args.trace_start)) > 0 or int(float(args.trace_end)) > 0
+            platform.add_debug(top, reset=1 if trace_reset_on else 0)
+        else:
+            top.comb += platform.trace.eq(1)
+
+        from litex.gen import LiteXContext
+        LiteXContext.top = top
+
+        soc.platform.build(top,
+            build_dir        = builder.gateware_dir,
+            build_name       = "sim",
             sim_config       = sim_config,
             interactive      = not args.non_interactive,
             video            = args.with_video_framebuffer or args.with_video_terminal or args.with_video_colorbars,
             pre_run_callback = pre_run_callback,
+            run              = not args.no_compile,
+            hierarchical     = args.hierarchical_verilog,
             **parser.toolchain_argdict,
         )
     finally:
