@@ -57,6 +57,8 @@ void set_conio_terminal_mode(void)
 
   tcgetattr(0, &new_termios);
   new_termios.c_lflag &= ~(ECHO | ICANON);
+  /* ICRNL applies outside canonical mode too: keep Enter's CR a CR. */
+  new_termios.c_iflag &= ~ICRNL;
   tcsetattr(0, TCSANOW, &new_termios);
 }
 
