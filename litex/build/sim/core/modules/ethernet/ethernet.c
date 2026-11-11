@@ -251,7 +251,8 @@ static int ethernet_new(void **sess, char *args)
     if(RC_OK != ret)
       goto out;
   }
-  ret = litex_sim_module_get_args(args, "ip", &c_tap_ip);
+  /* Optional: a tap addressed elsewhere, or bridged, wants none here. */
+  ret = litex_sim_module_get_args_optional(args, "ip", &c_tap_ip);
   {
     if(RC_OK != ret)
       goto out;
@@ -282,7 +283,8 @@ static int ethernet_new(void **sess, char *args)
   tapcfg_start(s->tapcfg, c_tap, 0);
   s->fd = tapcfg_get_fd(s->tapcfg);
   tapcfg_iface_set_hwaddr(s->tapcfg, macadr, 6);
-  tapcfg_iface_set_ipv4(s->tapcfg, c_tap_ip, 24);
+  if(c_tap_ip)
+    tapcfg_iface_set_ipv4(s->tapcfg, c_tap_ip, 24);
   tapcfg_iface_set_status(s->tapcfg, TAPCFG_STATUS_ALL_UP);
   free(c_tap);
   free(c_tap_ip);
