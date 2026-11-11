@@ -168,9 +168,15 @@ static int boot_load_max_size(unsigned long addr, size_t *max_size)
    where many blockrams are available or simply when the execution speed is
    critical. Defining ROM_BOOT_ADDRESS in the SoC will make the BIOS jump to
    it at boot. */
+
+/* Handed to the image in a1, where Linux expects its device tree. */
+#ifndef ROM_BOOT_DTB_ADDRESS
+#define ROM_BOOT_DTB_ADDRESS 0
+#endif
+
 void romboot(void)
 {
-	boot(0, 0, 0, ROM_BOOT_ADDRESS);
+	boot(0, ROM_BOOT_DTB_ADDRESS, 0, ROM_BOOT_ADDRESS);
 }
 #endif
 

@@ -483,6 +483,7 @@ def sim_args(parser):
     parser.add_argument("--sdram-data-width",     default=32,              help="Set SDRAM chip data width.")
     parser.add_argument("--sdram-init",           default=None,            help="SDRAM init file (.bin or .json).")
     parser.add_argument("--sdram-from-spd-dump",  default=None,            help="Generate SDRAM module based on data from SPD EEPROM dump.")
+    parser.add_argument("--rom-boot-dtb",         default=None,            help="Device tree address romboot hands the image in a1/r2.")
     parser.add_argument("--sdram-verbosity",      default=0,               help="Set SDRAM checker verbosity.")
     parser.add_argument("--min-l2-data-width",    default=128, type=int,   help="Minimum SDRAM L2 refill width in bits (power of two, at least 32).")
     parser.add_argument("--l2-bursting",          action="store_true",     help="Enable the same-line SDRAM L2 read-burst fast path.")
@@ -705,6 +706,8 @@ def main():
         if ram_boot_address == 0:
             ram_boot_address = conf_soc.mem_map["main_ram"]
         soc.add_constant("ROM_BOOT_ADDRESS", ram_boot_address)
+        soc.add_constant("ROM_BOOT_DTB_ADDRESS",
+            0 if args.rom_boot_dtb is None else int(args.rom_boot_dtb, 0))
     if args.with_ethernet and (not args.with_etherbone): # FIXME: Remove.
         for i in range(4):
             soc.add_constant("LOCALIP{}".format(i+1), int(args.local_ip.split(".")[i]))
