@@ -24,6 +24,10 @@ from litex.soc.interconnect import wishbone
 # Where the register window sits on the SoC bus.
 QPX_BASE = 0xf200_0000
 
+# The PLIC input of the run-done line; the DTS fragment's __QPX_IRQ__ is
+# filled from the qpx_irq constant.
+QPX_IRQ = 16
+
 # The slot types that hold readout results, as qpx_slots.h enumerates them.
 # readback names these channels; nothing else about a slot reaches here.
 QPX_RO_IN_SLOTS = ("sim_ro_in",)
@@ -99,6 +103,9 @@ class QPX(LiteXModule):
         # drives it.
         self.busy = Signal(32)
 
+        # Run done, level; the integration wires it onto QPX_IRQ.
+        self.irq = Signal()
+
         # No parameters: the address width is baked into the generated netlist,
         # which is why srcs/qpx has to be regenerated when the window resizes.
         self.specials += Instance(f"qpx_{unit['name']}",
@@ -119,6 +126,7 @@ class QPX(LiteXModule):
             i_wb_SEL      = self.bus.sel,
             o_segOut    = self.seg_out,
             o_eventTick = self.event_tick,
+            o_irq       = self.irq,
             **{f"i_shadowsIn_{u}": s for u, s in enumerate(self.shadows_in)},
             **{f"o_event_{c}_valid": s
                for c, s in enumerate(self.event_valid)},

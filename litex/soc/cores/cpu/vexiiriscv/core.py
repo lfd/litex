@@ -24,6 +24,7 @@ from litex.soc.interconnect.csr import *
 from litex.soc.integration.soc import SoCRegion
 
 from litex.soc.cores.cpu import CPU, CPU_GCC_TRIPLE_RISCV32, CPU_GCC_TRIPLE_RISCV64
+from litex.soc.cores.qpx import QPX_IRQ
 from litex.soc.cores.ram.common import get_cpu_ram_filename
 
 # Variants -----------------------------------------------------------------------------------------
@@ -148,10 +149,11 @@ class VexiiRiscv(CPU):
             flags += f" -D__riscv_plic__"
         return flags
 
-    # Reserved Interrupts.
+    # Reserved Interrupts. The QPX run-done line is wired onto its PLIC
+    # input by the integration, so the allocator must not hand it out.
     @property
     def reserved_interrupts(self):
-        return {"noirq": 0}
+        return {"noirq": 0, "qpx": QPX_IRQ}
 
     # Command line configuration arguments.
     @staticmethod

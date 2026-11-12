@@ -29,7 +29,7 @@ from litex.soc.integration.soc      import *
 from litex.soc.cores.bitbang import *
 from litex.soc.cores.gpio    import GPIOTristate
 from litex.soc.cores.cpu     import CPUS
-from litex.soc.cores.qpx     import QPX, QPX_BASE, add_qpx_sources, load_qpx_config
+from litex.soc.cores.qpx     import QPX, QPX_BASE, QPX_IRQ, add_qpx_sources, load_qpx_config
 from litex.soc.cores.video   import VideoGenericPHY
 
 from liteeth.common             import *
@@ -256,6 +256,8 @@ class SimSoC(SoCCore):
                 size   = qpx_unit["mmio_size"],
                 cached = False,
             ))
+            self.comb += self.cpu.interrupt[QPX_IRQ].eq(self.qpx.irq)
+            self.add_constant("qpx_irq", QPX_IRQ)
             add_qpx_sources(platform, qpx_verilog)
 
         # SDRAM ------------------------------------------------------------------------------------
