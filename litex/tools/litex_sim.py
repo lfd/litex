@@ -29,7 +29,7 @@ from litex.soc.integration.soc      import *
 from litex.soc.cores.bitbang import *
 from litex.soc.cores.gpio    import GPIOTristate
 from litex.soc.cores.cpu     import CPUS
-from litex.soc.cores.qpx     import QPX, QPX_BASE
+from litex.soc.cores.qpx     import QPX, QPX_BASE, add_qpx_sources, load_qpx_config
 from litex.soc.cores.video   import VideoGenericPHY
 
 from liteeth.common             import *
@@ -196,6 +196,9 @@ class SimSoC(SoCCore):
         min_l2_data_width      = 128,
         l2_bursting            = False,
         l2_refill_bypass       = False,
+        qpx_unit               = None,
+        qpx_max_units          = None,
+        qpx_verilog            = None,
         **kwargs):
 
         if (not isinstance(min_l2_data_width, int) or min_l2_data_width < 32 or
@@ -246,15 +249,14 @@ class SimSoC(SoCCore):
 
         # QPX Execution Engine ----------------------------------------------------------------------
         # The engine's register window, a Wishbone slave on the SoC bus.
-        if getattr(self.cpu, "variant", None) == "qpx":
-            mmio_size = 0x1000
-            self.qpx = QPX(mmio_size)
+        if qpx_unit is not None:
+            self.qpx = QPX(qpx_unit, qpx_max_units)
             self.bus.add_slave(name="qpx", slave=self.qpx.bus, region=SoCRegion(
                 origin = QPX_BASE,
-                size   = mmio_size,
+                size   = qpx_unit["mmio_size"],
                 cached = False,
             ))
-            platform.add_source("srcs/qpx/qpx.sv", "systemverilog")
+            add_qpx_sources(platform, qpx_verilog)
 
         # SDRAM ------------------------------------------------------------------------------------
         if not self.integrated_main_ram_size and with_sdram:
@@ -577,6 +579,13 @@ def main():
 
     soc_kwargs = soc_core_argdict(args)
     qemu_enabled = qemu_configure(args, parser, soc_kwargs)
+
+    # The engine takes its shape from the machine config.
+    if getattr(args, "qpx_config", None):
+        system, units_cfg = load_qpx_config(args.qpx_config)
+        soc_kwargs["qpx_unit"]      = units_cfg[0]
+        soc_kwargs["qpx_max_units"] = max(int(k) for k in system["nodes"]) + 1
+        soc_kwargs["qpx_verilog"]   = args.qpx_verilog
 
     sys_clk_freq = int(1e6)
     sim_config           = SimConfig()
