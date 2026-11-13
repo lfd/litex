@@ -9,8 +9,11 @@ import json
 import math
 
 class SimConfig():
-    def __init__(self, default_clk=None, default_clk_freq=int(1e6)):
-        self.modules = []
+    def __init__(self, default_clk=None, default_clk_freq=int(1e6), unit_count=1,
+                 unit_variant=None):
+        self.modules      = []
+        self.unit_count   = unit_count
+        self.unit_variant = unit_variant
         if default_clk is not None:
             self.add_clocker(default_clk, default_clk_freq)
 
@@ -32,8 +35,11 @@ class SimConfig():
             "No simulation clocker found! Use sim_config.add_clocker() to define one or more clockers."
         return int(_calculate_timebase_ps(clockers))
 
-    def _format_timebase(self):
-        return {"timebase": self.get_timebase_ps()}
+    def _format_rack_info(self):
+        entry = {"timebase": self.get_timebase_ps(), "units": self.unit_count}
+        if self.unit_variant is not None:
+            entry["unit_variant"] = self.unit_variant
+        return entry
 
     def add_clocker(self, clk, freq_hz, phase_deg=0):
         args = {"freq_hz": freq_hz, "phase_deg": phase_deg}
@@ -59,7 +65,7 @@ class SimConfig():
         return False
 
     def get_json(self):
-        config = self.modules + [self._format_timebase()]
+        config = self.modules + [self._format_rack_info()]
         return json.dumps(config, indent=4)
 
 def _calculate_timebase_ps(clockers):
