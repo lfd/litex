@@ -23,7 +23,6 @@ endif
 
 CFLAGS += -Wall -$(OPT_LEVEL) $(if $(COVERAGE), -DVM_COVERAGE) $(if $(TRACE_FST), -DTRACE_FST) $(if $(SAVABLE), -DSAVABLE)
 
-CC_SRCS ?= "--cc sim.v"
 USER_CPP_SRCS ?=
 USER_CPP_INC_DIRS ?=
 
@@ -32,50 +31,18 @@ INC_DIR ?= .
 MOD_DIR = $(SRC_DIR)/modules
 export OBJ_DIR = $(abspath obj_dir)
 
-SRCS_SIM_ABSPATH = $(wildcard $(SRC_DIR)/*.c)
-SRCS_SIM = $(notdir $(SRCS_SIM_ABSPATH))
-SRCS_SIM_CPP = sim_init.cpp $(SRC_DIR)/veril.cpp $(USER_CPP_SRCS)
-OBJS_SIM = $(SRCS_SIM:.c=.o)
-
-all: modules sim
-
-mkdir:
-	mkdir -p $(OBJ_DIR)
-
-$(OBJS_SIM): %.o: $(SRC_DIR)/%.c | mkdir
-	$(CC) -c $(CFLAGS) -o $(OBJ_DIR)/$@ $<
-
-.PHONY: sim
-sim: $(OBJS_SIM) | mkdir
-	verilator -Wno-fatal -O3 $(CC_SRCS) --top-module sim --exe \
-		-DPRINTF_COND=0 \
-		$(SRCS_SIM_CPP) $(OBJS_SIM) \
-		--top-module sim \
-		$(if $(THREADS), --threads $(THREADS),) \
-		-CFLAGS "$(CFLAGS) -I$(SRC_DIR) $(USER_CPP_INC_DIRS)" \
-		-LDFLAGS "$(LDFLAGS)" \
-		$(if $(TRACE), --trace,) \
-		$(if $(TRACE_FST), --trace-fst,) \
-		$(if $(TRACE_FST), --trace-structs,) \
-		$(if $(COVERAGE), --coverage,) \
-		--unroll-count 256 \
-		--output-split 5000 \
-		--output-split-cfuncs 500 \
-		--output-split-ctrace 500 \
-		$(INC_DIR) \
-		-Wno-BLKANDNBLK \
-		-Wno-WIDTH \
-		-Wno-COMBDLY \
-		-Wno-CASEINCOMPLETE \
-		-Wno-TIMESCALEMOD \
-		$(if $(SAVABLE), --savable,) \
-		--relative-includes 
-	make -j$(JOBS) -C $(OBJ_DIR) -f Vsim.mk Vsim
+all: modules
 
 .PHONY: modules
 modules:
 	mkdir -p modules
 	$(MAKE) -C modules -f $(MOD_DIR)/Makefile
+
+.PHONY: print-cflags print-ldflags
+print-cflags:
+	@echo "$(CFLAGS) -I$(SRC_DIR) $(USER_CPP_INC_DIRS)"
+print-ldflags:
+	@echo "$(LDFLAGS)"
 
 .PHONY: clean
 clean:

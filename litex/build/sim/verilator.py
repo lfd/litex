@@ -71,32 +71,11 @@ def _normalize_verilator_extra_sources(verilator_extra_sources):
     return [os.path.abspath(os.fspath(filename)) for filename in verilator_extra_sources]
 
 
-def _generate_sim_h_struct(name, index, siglist):
-    content = ""
-
-    content += 'struct pad_s {}{}[] = {{\n'.format(name, index)
-    for signame, sigbits, dummy in siglist:
-        content += '    {{ (char*)"{}", {}, NULL }},\n'.format(signame, sigbits)
-    content += '    { NULL, 0, NULL }\n'
-    content += '};\n\n'
-
-    return content
-
-
 def _generate_sim_h(platform):
     content = """\
 #ifndef __SIM_CORE_H_
 #define __SIM_CORE_H_
 #include "pads.h"
-
-"""
-    for args in platform.sim_requested:
-        content += _generate_sim_h_struct(*args)
-
-    content += """\
-#ifndef __cplusplus
-void litex_sim_init(void **out);
-#endif
 
 #endif /* __SIM_CORE_H_ */
 """
@@ -104,78 +83,82 @@ void litex_sim_init(void **out);
 
 
 def _generate_sim_cpp_struct(name, index, siglist):
-    content = ""
-
+    content = "    {\n"
+    content += "        struct pad_s *pads = (struct pad_s *)malloc(sizeof(struct pad_s) * {});\n".format(
+        len(siglist) + 1)
     for i, (signame, sigbits, sigfname) in enumerate(siglist):
-        content += '    {}{}[{}].signal = &sim->{};\n'.format(name, index, i, sigfname)
-
-    idx_int = 0 if not index else int(index)
-    content += '    litex_sim_register_pads({}{}, (char*)"{}", {});\n\n'.format(name, index, name, idx_int)
+        content += '        pads[{}].name = (char*)"{}"; pads[{}].len = {}; pads[{}].signal = &sim->{};\n'.format(
+            i, signame, i, sigbits, i, sigfname)
+    content += "        pads[{}].name = NULL; pads[{}].len = 0; pads[{}].signal = NULL;\n".format(
+        len(siglist), len(siglist), len(siglist))
+    content += '        litex_sim_register_pads(pads, (char*)"{}", unit);\n'.format(name)
+    content += "    }\n\n"
 
     return content
 
 
-def _generate_sim_cpp(platform, trace=False, trace_start=0, trace_end=-1,
+def _generate_sim_cpp(platform, variant, trace=False, trace_start=0, trace_end=-1,
         trace_timescale="1ps", trace_timescale_ps=1, load_start=0, save_start=-1):
+    vsim_type = "Vsim_{}".format(variant)
     content = """\
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
-#include "Vsim.h"
+#include "{vsim_type}.h"
 #include <verilated.h>
 #include "sim_header.h"
+#include "veril.h"
+
+extern int g_sim_argc;
+extern char **g_sim_argv;
 
 extern "C" void litex_sim_init_runtime(long load_start, long save_start);
 #if defined(__GNUC__) || defined(__clang__)
 extern "C" void litex_sim_user_init(void *vsim) __attribute__((weak));
 extern "C" void litex_sim_user_init(void *vsim)
-{
+{{
     (void)vsim;
-}
-
-static void litex_sim_call_user_init(void *vsim)
-{
-    litex_sim_user_init(vsim);
-}
-#else
-static void litex_sim_call_user_init(void *vsim)
-{
-    (void)vsim;
-}
-#endif
-"""
-    if trace:
-        content += """\
-extern "C" void litex_sim_init_tracer(void *vsim, long start, long end,
-                                      const char *timescale, uint64_t timescale_ps);
-extern "C" void litex_sim_tracer_dump();
-
-"""
-    content += """\
-extern "C" void litex_sim_dump()
-{
-"""
-    if trace:
-        content += """\
-    litex_sim_tracer_dump();
-"""
-    content += """\
 }}
 
-extern "C" void litex_sim_init(void **out)
+static void litex_sim_call_user_init(void *vsim)
 {{
-    Vsim *sim;
-
-    sim = new Vsim;
-
-    litex_sim_init_runtime({}, {});
-""".format(load_start, save_start)
+    litex_sim_user_init(vsim);
+}}
+#else
+static void litex_sim_call_user_init(void *vsim)
+{{
+    (void)vsim;
+}}
+#endif
+""".format(vsim_type=vsim_type)
     if trace:
         content += """\
-    litex_sim_init_tracer(sim, {}, {}, "{}", {});
+extern "C" void litex_sim_init_tracer_{variant}(void *vsim, long start, long end,
+                                      const char *timescale, uint64_t timescale_ps);
 
-""".format(trace_start, trace_end, trace_timescale, trace_timescale_ps)
+""".format(variant=variant)
+    content += """\
+extern "C" void litex_sim_init_{variant}(int unit, void **out)
+{{
+    char name[16];
+    {vsim_type} *sim;
+
+    VerilatedContext *contextp = new VerilatedContext;
+    contextp->threads(1);
+    contextp->commandArgs(g_sim_argc, g_sim_argv);
+    snprintf(name, sizeof(name), "TOP%d", unit);
+    sim = new {vsim_type}(contextp, name);
+
+    litex_sim_init_runtime({load_start}, {save_start});
+""".format(variant=variant, vsim_type=vsim_type, load_start=load_start, save_start=save_start)
+    if trace:
+        content += """\
+    if (unit == 0)
+        litex_sim_init_tracer_{variant}(sim, {trace_start}, {trace_end}, "{trace_timescale}", {trace_timescale_ps});
+
+""".format(variant=variant, trace_start=trace_start, trace_end=trace_end,
+           trace_timescale=trace_timescale, trace_timescale_ps=trace_timescale_ps)
     for args in platform.sim_requested:
         content += _generate_sim_cpp_struct(*args)
 
@@ -185,7 +168,36 @@ extern "C" void litex_sim_init(void **out)
     *out = sim;
 }
 """
-    tools.write_to_file("sim_init.cpp", content)
+    tools.write_to_file("sim_init_{}.cpp".format(variant), content)
+
+
+def _generate_sim_veril_driver(variant):
+    content = """\
+#define VSIM_TYPE Vsim_{variant}
+#define VSIM_VARIANT {variant}
+#include "Vsim_{variant}.h"
+#include "veril_impl.inc"
+""".format(variant=variant)
+    tools.write_to_file("sim_veril_{}.cpp".format(variant), content)
+
+
+def _generate_sim_variants(variants):
+    content = '#include "veril.h"\n\nextern "C" {\n'
+    for variant in variants:
+        content += """\
+    void litex_sim_init_{variant}(int unit, void **out);
+    void litex_sim_eval_{variant}(void *vsim, uint64_t time_ps);
+    void litex_sim_dump_{variant}(int unit);
+    int litex_sim_got_finish_{variant}(void *vsim);
+    void litex_sim_finalize_{variant}(int unit, void *vsim);
+""".format(variant=variant)
+    content += "}\n\nstruct litex_sim_variant_s litex_sim_variants[] = {\n"
+    for variant in variants:
+        content += ('    {{ "{variant}", litex_sim_init_{variant}, litex_sim_eval_{variant}, '
+                     'litex_sim_dump_{variant}, litex_sim_got_finish_{variant}, '
+                     'litex_sim_finalize_{variant} }},\n').format(variant=variant)
+    content += "}};\nint litex_sim_n_variants = {};\n".format(len(variants))
+    tools.write_to_file("sim_variants.cpp", content)
 
 
 def _generate_sim_variables(include_paths, extra_mods, extra_mods_path, video,
@@ -231,31 +243,101 @@ def _generate_sim_config(config):
     tools.write_to_file("sim_config.js", content)
 
 
-def _build_sim(build_name, sources, jobs, threads, coverage, opt_level="O3",
-        trace=False, trace_fst=False, video=False, savable=False):
+def _build_sim(build_name, variants, variant_cc_srcs, inc_dir_flags, jobs, threads, coverage,
+        opt_level="O3", trace=False, trace_fst=False, video=False, savable=False):
     makefile = os.path.join(core_directory, "Makefile")
 
-    cc_srcs = []
-    for filename, language, library, *copy in sources:
-        if Path(filename).suffix not in [".hex", ".init"]:
-            cc_srcs.append("--cc " + filename + " ")
-
     make_args = [
-        'CC_SRCS="{}"'.format("".join(cc_srcs)),
         "JOBS={}".format(jobs) if jobs else "",
         "THREADS={}".format(threads) if int(threads) > 1 else "",
         "COVERAGE=1" if coverage else "",
         "OPT_LEVEL={}".format(opt_level),
-        "TRACE=1" if trace else "",
         "TRACE_FST=1" if trace_fst else "",
-        "VIDEO=1" if video else "",
         "SAVABLE=1" if savable else "",
     ]
+    make_args_str = " ".join(arg for arg in make_args if arg)
+    threads_flag = "--threads {}".format(threads) if int(threads) > 1 else ""
+    vm_trace_define = "-DVM_TRACE={}".format(1 if trace or trace_fst else 0)
 
-    build_script_contents = """\
-rm -rf obj_dir/
-make -C . -f {} {}
-""".format(makefile, " ".join(arg for arg in make_args if arg))
+    script = []
+    script.append("set -e")
+    script.append("rm -rf obj_dir/")
+    script.append("mkdir -p obj_dir")
+    script.append('CFLAGS="$(make --no-print-directory -C . -f {} {} print-cflags)"'.format(
+        makefile, make_args_str))
+    script.append('LDFLAGS="$(make --no-print-directory -C . -f {} {} print-ldflags)"'.format(
+        makefile, make_args_str))
+    script.append('VERILATOR_INC="$(verilator --getenv VERILATOR_ROOT)/include"')
+    script.append("make -C . -f {} {} modules".format(makefile, make_args_str))
+
+    for variant in variants:
+        script.append('mkdir -p "obj_dir/{}"'.format(variant))
+        script.append("""\
+verilator -Wno-fatal -{opt_level} {cc_srcs} --top-module {build_name}_{variant} \\
+    --prefix Vsim_{variant} -Mdir obj_dir/{variant} \\
+    -DPRINTF_COND=0 \\
+    {threads_flag} \\
+    -CFLAGS "$CFLAGS" \\
+    {trace_flag} {trace_fst_flag} {trace_structs_flag} {coverage_flag} \\
+    --unroll-count 256 \\
+    --output-split 5000 \\
+    --output-split-cfuncs 500 \\
+    --output-split-ctrace 500 \\
+    {inc_dir_flags} \\
+    -Wno-BLKANDNBLK \\
+    -Wno-WIDTH \\
+    -Wno-COMBDLY \\
+    -Wno-CASEINCOMPLETE \\
+    -Wno-TIMESCALEMOD \\
+    {savable_flag} \\
+    --relative-includes""".format(
+            opt_level        = opt_level,
+            cc_srcs          = variant_cc_srcs[variant],
+            build_name       = build_name,
+            variant          = variant,
+            threads_flag     = threads_flag,
+            trace_flag       = "--trace" if trace else "",
+            trace_fst_flag   = "--trace-fst" if trace_fst else "",
+            trace_structs_flag = "--trace-structs" if trace_fst else "",
+            coverage_flag    = "--coverage" if coverage else "",
+            inc_dir_flags    = inc_dir_flags,
+            savable_flag     = "--savable" if savable else "",
+        ))
+        script.append('make -j{} -C "obj_dir/{}" -f Vsim_{}.mk'.format(
+            jobs if jobs else 1, variant, variant))
+
+    for src in ["libdylib", "modules", "pads", "parse", "sim"]:
+        script.append('gcc -c $CFLAGS -o "obj_dir/{src}.o" "{core_dir}/{src}.c"'.format(
+            src=src, core_dir=core_directory))
+
+    script.append(
+        'g++ -std=c++17 $CFLAGS -c -o "obj_dir/veril_shared.o" "{}/veril_shared.cpp"'.format(
+            core_directory))
+    script.append(
+        'g++ -std=c++17 $CFLAGS -c -o "obj_dir/sim_variants.o" "sim_variants.cpp"')
+
+    link_objs = []
+    for variant in variants:
+        script.append(
+            'g++ -std=c++17 $CFLAGS -I"obj_dir/{variant}" -I"$VERILATOR_INC" '
+            '-I"$VERILATOR_INC/vltstd" -c -o "obj_dir/sim_init_{variant}.o" '
+            '"sim_init_{variant}.cpp"'.format(variant=variant))
+        script.append(
+            'g++ -std=c++17 {vm_trace} $CFLAGS -I"obj_dir/{variant}" -I"$VERILATOR_INC" '
+            '-I"$VERILATOR_INC/vltstd" -c '
+            '-o "obj_dir/sim_veril_{variant}.o" "sim_veril_{variant}.cpp"'.format(
+                variant=variant, vm_trace=vm_trace_define))
+        link_objs.append('"obj_dir/sim_init_{0}.o" "obj_dir/sim_veril_{0}.o"'.format(variant))
+
+    variant_libs = " ".join('"obj_dir/{0}/libVsim_{0}.a"'.format(variant) for variant in variants)
+    script.append('g++ -o "obj_dir/Vsim" '
+                   '"obj_dir/libdylib.o" "obj_dir/modules.o" "obj_dir/pads.o" '
+                   '"obj_dir/parse.o" "obj_dir/sim.o" '
+                   '"obj_dir/veril_shared.o" "obj_dir/sim_variants.o" ' +
+                   " ".join(link_objs) + " " + variant_libs +
+                   ' "obj_dir/{}/libverilated.a" $LDFLAGS'.format(variants[0]))
+
+    build_script_contents = "\n".join(script) + "\n"
     build_script_file = "build_" + build_name + ".sh"
     tools.write_to_file(build_script_file, build_script_contents, force_unix=True)
 
@@ -316,6 +398,8 @@ class SimVerilatorToolchain:
     def build(self, platform, fragment,
             build_dir        = "build",
             build_name       = "sim",
+            variant          = None,
+            extra_variants   = None,
             serial           = "console",
             build            = True,
             run              = True,
@@ -344,43 +428,61 @@ class SimVerilatorToolchain:
 
         verilator_extra_sources = _normalize_verilator_extra_sources(verilator_extra_sources)
 
+        variants = [(variant or build_name, platform, fragment)]
+        variants += list(extra_variants or [])
+
         # Create build directory
         os.makedirs(build_dir, exist_ok=True)
         cwd = os.getcwd()
         os.chdir(build_dir)
         try:
             if build:
-                # Finalize design
-                if not isinstance(fragment, _Fragment):
-                    fragment = fragment.get_fragment()
-                platform.finalize(fragment)
-
-                # Generate verilog
-                v_output = platform.get_verilog(fragment,
-                    name         = build_name,
-                    hierarchical = hierarchical,
-                )
-                named_sc, named_pc = platform.resolve_signals(v_output.ns)
-                v_file = build_name + ".v"
-                v_output.write(v_file)
-                platform.add_source(v_file)
-
-                # Generate cpp header/main/variables
-                _generate_sim_h(platform)
                 trace_enabled = trace or trace_fst
                 trace_timescale, trace_timescale_ps = _parse_trace_timescale(trace_timescale)
                 if trace_enabled:
                     _validate_trace_timescale(trace_timescale, trace_timescale_ps, sim_config)
-                _generate_sim_cpp(
-                    platform,
-                    trace             = trace_enabled,
-                    trace_start       = trace_start,
-                    trace_end         = trace_end,
-                    trace_timescale   = trace_timescale,
-                    trace_timescale_ps = trace_timescale_ps,
-                    load_start        = load_start,
-                    save_start        = save_start,
-                )
+                savable = (load_start != 0 or save_start != -1)
+
+                v_output = None
+                variant_cc_srcs = {}
+                for variant_name, variant_platform, variant_fragment in variants:
+                    # Finalize design
+                    if not isinstance(variant_fragment, _Fragment):
+                        variant_fragment = variant_fragment.get_fragment()
+                    variant_platform.finalize(variant_fragment)
+
+                    this_output = variant_platform.get_verilog(variant_fragment,
+                        name         = "{}_{}".format(build_name, variant_name),
+                        hierarchical = hierarchical,
+                    )
+                    variant_platform.resolve_signals(this_output.ns)
+                    v_file = "{}_{}.v".format(build_name, variant_name)
+                    this_output.write(v_file)
+                    variant_platform.add_source(v_file)
+
+                    _generate_sim_cpp(
+                        variant_platform,
+                        variant_name,
+                        trace             = trace_enabled,
+                        trace_start       = trace_start,
+                        trace_end         = trace_end,
+                        trace_timescale   = trace_timescale,
+                        trace_timescale_ps = trace_timescale_ps,
+                        load_start        = load_start,
+                        save_start        = save_start,
+                    )
+                    _generate_sim_veril_driver(variant_name)
+
+                    variant_cc_srcs[variant_name] = " ".join(
+                        "--cc " + filename for filename, language, library, *copy
+                        in variant_platform.sources
+                        if Path(filename).suffix not in [".hex", ".init"])
+
+                    if variant_platform is platform:
+                        v_output = this_output
+
+                _generate_sim_h(platform)
+                _generate_sim_variants([name for name, _, _ in variants])
 
                 _generate_sim_variables(platform.verilog_include_paths,
                                         extra_mods,
@@ -393,11 +495,13 @@ class SimVerilatorToolchain:
                     _generate_sim_config(sim_config)
 
                 # Build
-                # Set SAVABLE=1 if load_start != 0 and save_start != -1
-                savable = (load_start != 0 or save_start != -1)
+                inc_dir_flags = " ".join(
+                    "-I" + path for path in platform.verilog_include_paths)
                 _build_sim(
-                    build_name = build_name,
-                    sources    = platform.sources,
+                    build_name      = build_name,
+                    variants        = [name for name, _, _ in variants],
+                    variant_cc_srcs = variant_cc_srcs,
+                    inc_dir_flags   = inc_dir_flags,
                     jobs       = jobs,
                     threads    = threads,
                     coverage   = coverage,
