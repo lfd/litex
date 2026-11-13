@@ -10,13 +10,8 @@ extern "C" {
 #endif
 
 void litex_sim_init_cmdargs(int argc, char *argv[]);
-void litex_sim_eval(void *vsim, uint64_t time_ps);
 void litex_sim_init_runtime(long load_start, long save_start);
-void litex_sim_init_tracer(void *vsim, long start, long end,
-                           const char *timescale, uint64_t timescale_ps);
-void litex_sim_tracer_dump(void);
-int litex_sim_got_finish(void);
-void litex_sim_finalize(void *vsim);
+void litex_sim_alloc_finalized(int n_units);
 #if VM_COVERAGE
 void litex_sim_coverage_dump(void);
 #endif
@@ -24,5 +19,17 @@ void litex_sim_coverage_dump(void);
 #ifdef __cplusplus
 }
 #endif
+
+struct litex_sim_variant_s {
+  const char *name;
+  void (*init)(int unit, void **out);
+  void (*eval)(void *vsim, uint64_t time_ps);
+  void (*dump)(int unit);
+  int  (*got_finish)(void *vsim);
+  void (*finalize)(int unit, void *vsim);
+};
+
+extern struct litex_sim_variant_s litex_sim_variants[];
+extern int litex_sim_n_variants;
 
 #endif

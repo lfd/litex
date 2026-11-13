@@ -22,9 +22,6 @@
 #include <event2/event.h>
 #include <json-c/json.h>
 
-void litex_sim_init(void **out);
-void litex_sim_dump();
-
 struct session_list_s {
   void *session;
   char tickfirst;
@@ -42,6 +39,10 @@ static uint64_t sim_main_clk_requested_freq_hz = 0;
 static double sim_main_clk_actual_freq_hz = 0.0;
 struct session_list_s *sesslist=NULL;
 struct event_base *base=NULL;
+
+static void **vsim_units = NULL;
+static int *unit_variant = NULL;
+static int n_units = 0;
 
 static double litex_sim_wall_time_s(void)
 {
@@ -280,7 +281,7 @@ static void litex_sim_signal_cb(evutil_socket_t signum, short events, void *arg)
 }
 #endif
 
-static int litex_sim_initialize_all(void **sim, void *base)
+static int litex_sim_initialize_all(void *base)
 {
   struct module_s *ml=NULL;
   struct module_s *mli=NULL;
@@ -290,7 +291,6 @@ static int litex_sim_initialize_all(void **sim, void *base)
   struct pad_list_s *plist=NULL;
   struct pad_list_s *pplist=NULL;
   struct session_list_s *slist=NULL;
-  void *vsim=NULL;
   int i;
   int ret = RC_OK;
 
@@ -309,16 +309,31 @@ static int litex_sim_initialize_all(void **sim, void *base)
   }
 
   /* Load configuration */
-  ret = litex_sim_file_parse("sim_config.js", &ml, &timebase_ps);
+  ret = litex_sim_file_parse("sim_config.js", &ml, &timebase_ps, &n_units, &unit_variant);
   if(RC_OK != ret)
   {
     goto out;
   }
+  vsim_units = (void **)calloc(n_units, sizeof(void *));
+  if(vsim_units == NULL)
+  {
+    ret = RC_NOENMEM;
+    goto out;
+  }
+  litex_sim_alloc_finalized(n_units);
   litex_sim_select_main_clockers(ml);
 
-  /* Init generated */
-  litex_sim_init(&vsim);
-  *sim = vsim;
+  for(i = 0; i < n_units; i++)
+  {
+    if(unit_variant[i] < 0 || unit_variant[i] >= litex_sim_n_variants)
+    {
+      eprintf("unit %d: variant index %d out of range [0, %d)\n",
+              i, unit_variant[i], litex_sim_n_variants);
+      ret = RC_JSERROR;
+      goto out;
+    }
+    litex_sim_variants[unit_variant[i]].init(i, &vsim_units[i]);
+  }
 
   /* Get pads from generated */
   ret = litex_sim_pads_get_list(&plist);
@@ -418,11 +433,11 @@ struct event *ev;
 static void cb(int sock, short which, void *arg)
 {
   struct session_list_s *s;
-  void *vsim=arg;
   struct timeval tv;
   tv.tv_sec = 0;
   tv.tv_usec = 0;
-  int i;
+  int i, u;
+  (void)arg;
 
   for(i = 0; i < 1000; i++)
   {
@@ -432,8 +447,11 @@ static void cb(int sock, short which, void *arg)
         s->module->tick(s->session, sim_time_ps);
     }
 
-    litex_sim_eval(vsim, sim_time_ps);
-    litex_sim_dump();
+    for(u = 0; u < n_units; u++)
+    {
+      litex_sim_variants[unit_variant[u]].eval(vsim_units[u], sim_time_ps);
+      litex_sim_variants[unit_variant[u]].dump(u);
+    }
 
     for(s = sesslist; s; s=s->next)
     {
@@ -443,11 +461,15 @@ static void cb(int sock, short which, void *arg)
 
     sim_time_ps += timebase_ps;
 
-    if (litex_sim_got_finish()) {
+    for(u = 0; u < n_units; u++)
+    {
+      if (litex_sim_variants[unit_variant[u]].got_finish(vsim_units[u])) {
         event_base_loopbreak(base);
-        break;
+        goto out;
+      }
     }
   }
+out:
 
   if (!evtimer_pending(ev, NULL)) {
     event_del(ev);
@@ -457,7 +479,6 @@ static void cb(int sock, short which, void *arg)
 
 int main(int argc, char *argv[])
 {
-  void *vsim=NULL;
   struct timeval tv;
 #ifndef _WIN32
   struct event *sigint_ev=NULL;
@@ -467,6 +488,7 @@ int main(int argc, char *argv[])
 #endif
 
   int ret;
+  int fin_unit;
 
 #ifdef _WIN32
   WSADATA wsa_data;
@@ -498,7 +520,7 @@ int main(int argc, char *argv[])
 #endif
 
   litex_sim_init_cmdargs(argc, argv);
-  if(RC_OK != (ret = litex_sim_initialize_all(&vsim, base)))
+  if(RC_OK != (ret = litex_sim_initialize_all(base)))
   {
     goto out;
   }
@@ -510,19 +532,25 @@ int main(int argc, char *argv[])
 
   tv.tv_sec = 0;
   tv.tv_usec = 0;
-  ev = event_new(base, -1, EV_PERSIST, cb, vsim);
+  ev = event_new(base, -1, EV_PERSIST, cb, NULL);
   event_add(ev, &tv);
   sim_start_time_s = litex_sim_wall_time_s();
   sim_started = 1;
   event_base_dispatch(base);
 out:
-  if(vsim != NULL)
+  if(vsim_units != NULL)
   {
-    litex_sim_finalize(vsim);
-#if VM_COVERAGE
-    litex_sim_coverage_dump();
-#endif
+    for(fin_unit = 0; fin_unit < n_units; fin_unit++)
+    {
+      if(vsim_units[fin_unit] != NULL)
+      {
+        litex_sim_variants[unit_variant[fin_unit]].finalize(fin_unit, vsim_units[fin_unit]);
+      }
+    }
   }
+#if VM_COVERAGE
+  litex_sim_coverage_dump();
+#endif
   if(sim_started)
   {
     litex_sim_print_summary();

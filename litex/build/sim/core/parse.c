@@ -6,6 +6,7 @@
 #include <json-c/json.h>
 #include "error.h"
 #include "modules.h"
+#include "veril.h"
 
 static int file_to_js(char *filename, json_object **obj)
 {
@@ -367,13 +368,124 @@ out:
 }
 
 
-int litex_sim_file_parse(char *filename, struct module_s **mod, uint64_t *timebase)
+static int json_get_units(json_object *obj, int *units)
+{
+  json_object *tobj;
+  int ret=RC_OK;
+  int i, n;
+  int _units = 0;
+  json_object *json_units;
+
+  if(!obj || !units)
+  {
+    ret = RC_INVARG;
+    eprintf("Wrong arguments\n");
+    goto out;
+  }
+
+  n = json_object_array_length(obj);
+  for(i = 0; i < n; i++)
+  {
+    tobj = json_object_array_get_idx(obj, i);
+
+    if(!json_object_object_get_ex(tobj, "units", &json_units))
+    {
+      continue;
+    }
+
+    _units = json_object_get_int(json_units);
+    if (_units <= 0)
+    {
+      ret=RC_JSERROR;
+      eprintf("\"units\" must be positive: in object (%s)\n", json_object_to_json_string(tobj));
+      goto out;
+    }
+  }
+
+  /* Absent "units" means a config predating multi-instance support: one. */
+  *units = _units > 0 ? _units : 1;
+
+out:
+  return ret;
+}
+
+static int json_get_unit_variants(json_object *obj, int units, int *unit_variant)
+{
+  json_object *tobj;
+  json_object *json_variants;
+  json_object *jvariant;
+  int ret=RC_OK;
+  int i, n, u, s;
+  const char *name;
+
+  if(!obj || !unit_variant)
+  {
+    ret = RC_INVARG;
+    eprintf("Wrong arguments\n");
+    goto out;
+  }
+
+  n = json_object_array_length(obj);
+  json_variants = NULL;
+  for(i = 0; i < n; i++)
+  {
+    tobj = json_object_array_get_idx(obj, i);
+    if(json_object_object_get_ex(tobj, "unit_variant", &json_variants))
+    {
+      break;
+    }
+    json_variants = NULL;
+  }
+
+  if(json_variants == NULL)
+  {
+    for(u = 0; u < units; u++)
+    {
+      unit_variant[u] = 0;
+    }
+    goto out;
+  }
+
+  if(json_object_array_length(json_variants) != units)
+  {
+    eprintf("\"unit_variant\" has %d entries, but \"units\" is %d\n",
+            (int)json_object_array_length(json_variants), units);
+    ret = RC_JSERROR;
+    goto out;
+  }
+
+  for(u = 0; u < units; u++)
+  {
+    jvariant = json_object_array_get_idx(json_variants, u);
+    name = json_object_get_string(jvariant);
+    for(s = 0; s < litex_sim_n_variants; s++)
+    {
+      if(!strcmp(litex_sim_variants[s].name, name))
+      {
+        break;
+      }
+    }
+    if(s == litex_sim_n_variants)
+    {
+      eprintf("unit %d: variant \"%s\" is not one this build compiled\n", u, name);
+      ret = RC_JSERROR;
+      goto out;
+    }
+    unit_variant[u] = s;
+  }
+
+out:
+  return ret;
+}
+
+int litex_sim_file_parse(char *filename, struct module_s **mod, uint64_t *timebase,
+                         int *units, int **unit_variant)
 {
   struct module_s *m=NULL;
   json_object *obj=NULL;
   int ret=RC_OK;
 
-  if(!filename || !mod)
+  if(!filename || !mod || !unit_variant)
   {
     ret = RC_INVARG;
     eprintf("Invalid argument\n");
@@ -387,6 +499,25 @@ int litex_sim_file_parse(char *filename, struct module_s **mod, uint64_t *timeba
   }
 
   ret = json_get_timebase(obj, timebase);
+  if(RC_OK != ret)
+  {
+    goto out;
+  }
+
+  ret = json_get_units(obj, units);
+  if(RC_OK != ret)
+  {
+    goto out;
+  }
+
+  *unit_variant = (int *)malloc(sizeof(int) * (*units));
+  if(!*unit_variant)
+  {
+    ret = RC_NOENMEM;
+    goto out;
+  }
+
+  ret = json_get_unit_variants(obj, *units, *unit_variant);
   if(RC_OK != ret)
   {
     goto out;

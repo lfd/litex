@@ -1,10 +1,16 @@
 /* Copyright (C) 2017 LambdaConcept */
 
+#ifndef VSIM_TYPE
+#error "VSIM_TYPE must be #defined before including veril_impl.inc"
+#endif
+#ifndef VSIM_VARIANT
+#error "VSIM_VARIANT must be #defined before including veril_impl.inc"
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
-#include "Vsim.h"
 #include "verilated.h"
 
 #if VM_TRACE
@@ -15,67 +21,28 @@
 #endif
 #endif
 
+#define LITEX_SIM_CAT_(a, b) a##b
+#define LITEX_SIM_CAT(a, b) LITEX_SIM_CAT_(a, b)
+#define LITEX_SIM_FN(name) LITEX_SIM_CAT(name##_, VSIM_VARIANT)
+
+extern uint64_t sim_time_ps;
+extern uint64_t save_time;
+extern uint64_t load_time;
+extern bool *litex_sim_finalized;
+void litex_sim_call_user_pre_eval(void *vsim, uint64_t time_ps);
+void litex_sim_call_user_post_eval(void *vsim, uint64_t time_ps);
+
 #if VM_TRACE
 #ifdef TRACE_FST
-VerilatedFstC *tfp;
+static VerilatedFstC *tfp;
 #else
-VerilatedVcdC *tfp;
+static VerilatedVcdC *tfp;
 #endif
-uint64_t tfp_start;
-uint64_t tfp_end;
-uint64_t tfp_timescale_ps = 1;
-Vsim *g_sim = nullptr;
-#endif
+static uint64_t tfp_start;
+static uint64_t tfp_end;
+static uint64_t tfp_timescale_ps = 1;
+static VSIM_TYPE *g_sim = nullptr;
 
-uint64_t main_time = 0;
-uint64_t save_time = -1;
-uint64_t load_time = 0;
-static bool finalized = false;
-
-#if defined(__GNUC__) || defined(__clang__)
-extern "C" void litex_sim_user_pre_eval(void *vsim, uint64_t time_ps) __attribute__((weak));
-extern "C" void litex_sim_user_post_eval(void *vsim, uint64_t time_ps) __attribute__((weak));
-extern "C" void litex_sim_user_pre_eval(void *vsim, uint64_t time_ps)
-{
-  (void)vsim;
-  (void)time_ps;
-}
-
-extern "C" void litex_sim_user_post_eval(void *vsim, uint64_t time_ps)
-{
-  (void)vsim;
-  (void)time_ps;
-}
-
-static void litex_sim_call_user_pre_eval(void *vsim, uint64_t time_ps)
-{
-  litex_sim_user_pre_eval(vsim, time_ps);
-}
-
-static void litex_sim_call_user_post_eval(void *vsim, uint64_t time_ps)
-{
-  litex_sim_user_post_eval(vsim, time_ps);
-}
-#else
-static void litex_sim_call_user_pre_eval(void *vsim, uint64_t time_ps)
-{
-  (void)vsim;
-  (void)time_ps;
-}
-
-static void litex_sim_call_user_post_eval(void *vsim, uint64_t time_ps)
-{
-  (void)vsim;
-  (void)time_ps;
-}
-#endif
-
-#ifdef SAVABLE
-static void litex_sim_save_state(void *vsim, const char *filename);
-static void litex_sim_restore_state(void *vsim, const char *filename);
-#endif
-
-#if VM_TRACE
 static void litex_sim_tracer_flush(void)
 {
   if (tfp != nullptr) {
@@ -95,46 +62,55 @@ static void litex_sim_tracer_close(void)
 }
 #endif
 
-extern "C" void litex_sim_eval(void *vsim, uint64_t time_ps)
+#ifdef SAVABLE
+static void litex_sim_save_state(void *vsim, const char *filename)
+{
+  VSIM_TYPE *sim = (VSIM_TYPE *)vsim;
+  VerilatedSave vs;
+  vs.open(filename);
+  vs << sim_time_ps;
+  vs << *sim;
+  vs.close();
+}
+
+static void litex_sim_restore_state(void *vsim, const char *filename)
+{
+  VSIM_TYPE *sim = (VSIM_TYPE *)vsim;
+  VerilatedRestore vr;
+  vr.open(filename);
+  vr >> sim_time_ps;
+  vr >> *sim;
+  vr.close();
+}
+#endif
+
+extern "C" void LITEX_SIM_FN(litex_sim_eval)(void *vsim, uint64_t time_ps)
 {
 #ifdef SAVABLE
-  if (main_time == load_time && load_time > 0) {
-    printf("MDEBUG: Restoring state at time %ld\n", load_time);
+  if (sim_time_ps == load_time && load_time > 0) {
+    printf("MDEBUG: Restoring state at time %ld\n", (long)load_time);
     litex_sim_restore_state(vsim, "sim_default.vlt");
   }
-  if (main_time == save_time) {
-    printf("MDEBUG: Saving state at time %ld\n", save_time);
+  if (sim_time_ps == save_time) {
+    printf("MDEBUG: Saving state at time %ld\n", (long)save_time);
     litex_sim_save_state(vsim, "sim_default.vlt");
   }
 #endif
-  Vsim *sim = (Vsim *)vsim;
+  VSIM_TYPE *sim = (VSIM_TYPE *)vsim;
   litex_sim_call_user_pre_eval(sim, time_ps);
   sim->eval();
   litex_sim_call_user_post_eval(sim, time_ps);
-  main_time = time_ps;
 }
 
-extern "C" void litex_sim_init_cmdargs(int argc, char *argv[])
-{
-  Verilated::commandArgs(argc, argv);
-}
-
-extern "C" void litex_sim_init_runtime(long load_start, long save_start)
-{
-  save_time = save_start;
-  load_time = load_start;
-  printf("MDEBUG: Save time: %ld, load_time: %ld\n", save_time, load_time);
-}
-
-extern "C" void litex_sim_init_tracer(void *vsim, long start, long end,
+extern "C" void LITEX_SIM_FN(litex_sim_init_tracer)(void *vsim, long start, long end,
                                       const char *timescale, uint64_t timescale_ps)
 {
 #if VM_TRACE
-  Vsim *sim = (Vsim *)vsim;
+  VSIM_TYPE *sim = (VSIM_TYPE *)vsim;
   tfp_start = start;
   tfp_end = end >= 0 ? end : UINT64_MAX;
   tfp_timescale_ps = timescale_ps == 0 ? 1 : timescale_ps;
-  Verilated::traceEverOn(true);
+  sim->contextp()->traceEverOn(true);
 #ifdef TRACE_FST
   tfp = new VerilatedFstC;
   sim->trace(tfp, 99);
@@ -159,30 +135,9 @@ extern "C" void litex_sim_init_tracer(void *vsim, long start, long end,
 #endif
 }
 
-#ifdef SAVABLE
-static void litex_sim_save_state(void *vsim, const char *filename)
+extern "C" void LITEX_SIM_FN(litex_sim_dump)(int unit)
 {
-  Vsim *sim = (Vsim *)vsim;
-  VerilatedSave vs;
-  vs.open(filename);
-  vs << main_time;
-  vs << *sim;
-  vs.close();
-}
-
-static void litex_sim_restore_state(void *vsim, const char *filename)
-{
-  Vsim *sim = (Vsim *)vsim;
-  VerilatedRestore vr;
-  vr.open(filename);
-  vr >> main_time;
-  vr >> *sim;
-  vr.close();
-}
-#endif
-
-extern "C" void litex_sim_tracer_dump()
-{
+  (void)unit;
 #if VM_TRACE
   static int last_enabled = 0;
   bool dump_enabled = true;
@@ -199,15 +154,16 @@ extern "C" void litex_sim_tracer_dump()
     last_enabled = (int) dump_enabled;
   }
 
-  if (dump_enabled && tfp != nullptr && tfp_start <= main_time && main_time <= tfp_end) {
-    tfp->dump((vluint64_t)(main_time / tfp_timescale_ps));
+  if (dump_enabled && tfp != nullptr && tfp_start <= sim_time_ps && sim_time_ps <= tfp_end) {
+    tfp->dump((vluint64_t)(sim_time_ps / tfp_timescale_ps));
   }
 #endif
 }
 
-extern "C" int litex_sim_got_finish()
+extern "C" int LITEX_SIM_FN(litex_sim_got_finish)(void *vsim)
 {
-  int finished = Verilated::gotFinish();
+  VSIM_TYPE *sim = (VSIM_TYPE *)vsim;
+  int finished = sim->contextp()->gotFinish();
 
 #if VM_TRACE
   litex_sim_tracer_flush();
@@ -216,14 +172,14 @@ extern "C" int litex_sim_got_finish()
   return finished;
 }
 
-extern "C" void litex_sim_finalize(void *vsim)
+extern "C" void LITEX_SIM_FN(litex_sim_finalize)(int unit, void *vsim)
 {
-  Vsim *sim = (Vsim *)vsim;
+  VSIM_TYPE *sim = (VSIM_TYPE *)vsim;
 
-  if (finalized)
+  if (unit < 0 || litex_sim_finalized[unit])
     return;
 
-  finalized = true;
+  litex_sim_finalized[unit] = true;
 
   if (sim != nullptr)
     sim->final();
@@ -231,16 +187,4 @@ extern "C" void litex_sim_finalize(void *vsim)
 #if VM_TRACE
   litex_sim_tracer_close();
 #endif
-}
-
-#if VM_COVERAGE
-extern "C" void litex_sim_coverage_dump()
-{
-  VerilatedCov::write("sim.cov");
-}
-#endif
-
-double sc_time_stamp()
-{
-  return main_time;
 }
