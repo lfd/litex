@@ -353,6 +353,7 @@ static int litex_sim_initialize_all(void *base)
     goto out;
   }
   litex_sim_alloc_finalized(n_units);
+  litex_sim_init_globals();
   litex_sim_select_main_clockers(ml);
 
   for(i = 0; i < n_units; i++)

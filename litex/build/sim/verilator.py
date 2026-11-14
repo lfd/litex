@@ -200,6 +200,26 @@ def _generate_sim_variants(variants):
     tools.write_to_file("sim_variants.cpp", content)
 
 
+def _generate_sim_globals(global_pads):
+    decls = "".join('static uint8_t g_{0};\n'.format(name) for name in global_pads)
+    body = ""
+    for name in global_pads:
+        body += """\
+    {{
+        struct pad_s *pads = (struct pad_s *)malloc(sizeof(struct pad_s) * 2);
+        pads[0].name = (char*)"{name}"; pads[0].len = 1; pads[0].signal = &g_{name};
+        pads[1].name = NULL; pads[1].len = 0; pads[1].signal = NULL;
+        litex_sim_register_pads(pads, (char*)"{name}", -1);
+    }}
+""".format(name=name)
+    content = '#include <cstdlib>\n#include "pads.h"\n#include "veril.h"\n\n'
+    content += decls + "\n"
+    content += 'extern "C" void litex_sim_init_globals(void)\n{\n'
+    content += body
+    content += "}\n"
+    tools.write_to_file("sim_globals.cpp", content)
+
+
 def _generate_sim_variables(include_paths, extra_mods, extra_mods_path, video,
         verilator_extra_sources=None):
     tapcfg_dir = get_data_mod("misc", "tapcfg").data_location
@@ -315,6 +335,8 @@ verilator -Wno-fatal -{opt_level} {cc_srcs} --top-module {build_name}_{variant} 
             core_directory))
     script.append(
         'g++ -std=c++17 $CFLAGS -c -o "obj_dir/sim_variants.o" "sim_variants.cpp"')
+    script.append(
+        'g++ -std=c++17 $CFLAGS -c -o "obj_dir/sim_globals.o" "sim_globals.cpp"')
 
     link_objs = []
     for variant in variants:
@@ -333,7 +355,7 @@ verilator -Wno-fatal -{opt_level} {cc_srcs} --top-module {build_name}_{variant} 
     script.append('g++ -rdynamic -o "obj_dir/Vsim" '
                    '"obj_dir/libdylib.o" "obj_dir/modules.o" "obj_dir/pads.o" '
                    '"obj_dir/parse.o" "obj_dir/sim.o" '
-                   '"obj_dir/veril_shared.o" "obj_dir/sim_variants.o" ' +
+                   '"obj_dir/veril_shared.o" "obj_dir/sim_variants.o" "obj_dir/sim_globals.o" ' +
                    " ".join(link_objs) + " " + variant_libs +
                    ' "obj_dir/{}/libverilated.a" $LDFLAGS'.format(variants[0]))
 
@@ -400,6 +422,7 @@ class SimVerilatorToolchain:
             build_name       = "sim",
             variant          = None,
             extra_variants   = None,
+            global_pads      = None,
             serial           = "console",
             build            = True,
             run              = True,
@@ -483,6 +506,7 @@ class SimVerilatorToolchain:
 
                 _generate_sim_h(platform)
                 _generate_sim_variants([name for name, _, _ in variants])
+                _generate_sim_globals(global_pads or [])
 
                 _generate_sim_variables(platform.verilog_include_paths,
                                         extra_mods,

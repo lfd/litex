@@ -12,6 +12,7 @@ extern "C" {
 void litex_sim_init_cmdargs(int argc, char *argv[]);
 void litex_sim_init_runtime(long load_start, long save_start);
 void litex_sim_alloc_finalized(int n_units);
+void litex_sim_init_globals(void);
 #if VM_COVERAGE
 void litex_sim_coverage_dump(void);
 #endif

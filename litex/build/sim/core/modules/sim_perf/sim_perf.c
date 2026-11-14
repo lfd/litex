@@ -174,8 +174,8 @@ static int sim_perf_add_pads(void *sess, struct pad_list_s *plist)
 
   pads = plist->pads;
 
-  if (!strcmp(plist->name, "sys_clk")) {
-    ret = litex_sim_module_pads_get(pads, "sys_clk", (void **)&s->clk);
+  if (!strcmp(plist->name, "sim_perf_clk")) {
+    ret = litex_sim_module_pads_get(pads, "sim_perf_clk", (void **)&s->clk);
     if (ret != RC_OK) {
       goto out;
     }
