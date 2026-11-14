@@ -25,6 +25,7 @@
 struct session_list_s {
   void *session;
   char tickfirst;
+  int unit;
   struct ext_module_s *module;
   struct session_list_s *next;
 };
@@ -43,6 +44,31 @@ struct event_base *base=NULL;
 static void **vsim_units = NULL;
 static int *unit_variant = NULL;
 static int n_units = 0;
+
+static void **unit_event_bases = NULL;
+static int g_init_unit = -1;
+
+void *litex_sim_get_unit_base(int unit)
+{
+  if(unit < 0)
+  {
+    return base;
+  }
+  if(unit_event_bases == NULL || unit >= n_units)
+  {
+    return NULL;
+  }
+  if(unit_event_bases[unit] == NULL)
+  {
+    unit_event_bases[unit] = event_base_new();
+  }
+  return unit_event_bases[unit];
+}
+
+void *litex_sim_get_current_session_base(void)
+{
+  return litex_sim_get_unit_base(g_init_unit);
+}
 
 static double litex_sim_wall_time_s(void)
 {
@@ -320,6 +346,12 @@ static int litex_sim_initialize_all(void *base)
     ret = RC_NOENMEM;
     goto out;
   }
+  unit_event_bases = (void **)calloc(n_units, sizeof(void *));
+  if(unit_event_bases == NULL)
+  {
+    ret = RC_NOENMEM;
+    goto out;
+  }
   litex_sim_alloc_finalized(n_units);
   litex_sim_select_main_clockers(ml);
 
@@ -368,7 +400,21 @@ static int litex_sim_initialize_all(void *base)
 
     slist->tickfirst = mli->tickfirst;
     slist->module = pmlist->module;
+    slist->unit = -1;
+    if(mli->niface > 0)
+    {
+      slist->unit = mli->iface[0].index;
+      for(i = 1; i < mli->niface; i++)
+      {
+        if(mli->iface[i].index != slist->unit)
+        {
+          slist->unit = -1;
+          break;
+        }
+      }
+    }
     slist->next = sesslist;
+    g_init_unit = slist->unit;
     ret = pmlist->module->new_sess(&slist->session, mli->args);
     if(RC_OK != ret)
     {

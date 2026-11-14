@@ -19,6 +19,7 @@ struct session_s {
   char *rx_ready;
   char *sys_clk;
   struct event *ev;
+  struct event_base *base;
   char databuf[2048];
   int data_start;
   int datalen;
@@ -108,7 +109,8 @@ static int serial2console_new(void **sess, char *args)
     goto out;
   }
   memset(s, 0, sizeof(struct session_s));
-  s->ev = event_new(base, fileno(stdin), EV_READ | EV_PERSIST , event_handler, s);
+  s->base = (struct event_base *)litex_sim_get_current_session_base();
+  s->ev = event_new(s->base, fileno(stdin), EV_READ | EV_PERSIST , event_handler, s);
   event_add(s->ev, &tv);
 
 out:

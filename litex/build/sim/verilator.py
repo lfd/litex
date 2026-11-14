@@ -330,7 +330,7 @@ verilator -Wno-fatal -{opt_level} {cc_srcs} --top-module {build_name}_{variant} 
         link_objs.append('"obj_dir/sim_init_{0}.o" "obj_dir/sim_veril_{0}.o"'.format(variant))
 
     variant_libs = " ".join('"obj_dir/{0}/libVsim_{0}.a"'.format(variant) for variant in variants)
-    script.append('g++ -o "obj_dir/Vsim" '
+    script.append('g++ -rdynamic -o "obj_dir/Vsim" '
                    '"obj_dir/libdylib.o" "obj_dir/modules.o" "obj_dir/pads.o" '
                    '"obj_dir/parse.o" "obj_dir/sim.o" '
                    '"obj_dir/veril_shared.o" "obj_dir/sim_variants.o" ' +

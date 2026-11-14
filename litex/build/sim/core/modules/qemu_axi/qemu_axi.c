@@ -134,6 +134,7 @@ struct session_s {
   uint8_t ram_r_last;
 
   struct event *ev;
+  struct event_base *base;
   int fd;
   int port;
   char bind[64];
@@ -277,7 +278,7 @@ static void qemu_axi_accept_cb(struct evconnlistener *listener,
     int one = 1;
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
   }
-  s->ev = event_new(base, fd, EV_READ | EV_PERSIST, qemu_axi_read_handler, s);
+  s->ev = event_new(s->base, fd, EV_READ | EV_PERSIST, qemu_axi_read_handler, s);
   event_add(s->ev, NULL);
   printf("[qemu_axi] client connected\n");
 }
@@ -314,6 +315,7 @@ static int qemu_axi_new(void **sess, char *args)
   memset(s, 0, sizeof(struct session_s));
   s->fd = -1;
   s->ram_fd = -1;
+  s->base = (struct event_base *)litex_sim_get_current_session_base();
 
   ret = litex_sim_qemu_parse_bridge_args(args, s->bind, sizeof(s->bind),
     &s->port, "qemu_axi");
@@ -335,7 +337,7 @@ static int qemu_axi_new(void **sess, char *args)
     }
   }
 
-  ret = litex_sim_qemu_listen(base, "qemu_axi", s->bind, s->port,
+  ret = litex_sim_qemu_listen(s->base, "qemu_axi", s->bind, s->port,
     qemu_axi_accept_cb, qemu_axi_accept_error_cb, s);
 
 out:

@@ -43,6 +43,7 @@ struct session_s {
   int insent;
   struct eth_packet_s *ethpack;
   struct event *ev;
+  struct event_base *base;
 };
 
 static struct event_base *base=NULL;
@@ -245,6 +246,7 @@ static int ethernet_new(void **sess, char *args)
     goto out;
   }
   memset(s, 0, sizeof(struct session_s));
+  s->base = (struct event_base *)litex_sim_get_current_session_base();
 
   ret = litex_sim_module_get_args(args, "interface", &c_tap);
   {
@@ -290,7 +292,7 @@ static int ethernet_new(void **sess, char *args)
   free(c_tap_ip);
   free(c_tx_mode);
 
-  s->ev = event_new(base, s->fd, EV_READ | EV_PERSIST, event_handler, s);
+  s->ev = event_new(s->base, s->fd, EV_READ | EV_PERSIST, event_handler, s);
   event_add(s->ev, &tv);
 
 out:

@@ -50,6 +50,9 @@ int litex_sim_file_parse(char *filename, struct module_s **mod, uint64_t *timeba
 int litex_sim_load_ext_modules(struct ext_module_list_s **mlist);
 int litex_sim_find_ext_module(struct ext_module_list_s *first, char *name , struct ext_module_list_s **found);
 
+void *litex_sim_get_unit_base(int unit);
+void *litex_sim_get_current_session_base(void);
+
 inline bool clk_pos_edge(clk_edge_state_t *edge_state, int new_clk) {
   bool is_edge = edge_state->last_clk == 0 && new_clk == 1;
   edge_state->last_clk = new_clk;

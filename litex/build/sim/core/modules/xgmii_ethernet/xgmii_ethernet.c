@@ -225,6 +225,7 @@ typedef struct xgmii_state {
     eth_packet_queue_t *pending_rx_pkt_head;
     eth_packet_queue_t *pending_rx_pkt_tail;
     struct event *ev;
+    struct event_base *base;
 } xgmii_ethernet_state_t;
 
 // Shared libevent state, set on module init
@@ -914,6 +915,7 @@ static int xgmii_ethernet_new(void **state, char *args) {
         goto out;
     }
     memset(s, 0, sizeof(xgmii_ethernet_state_t));
+    s->base = (struct event_base *)litex_sim_get_current_session_base();
 
     ret = litex_sim_module_get_args(args, "interface", &c_tap);
     if (ret != RC_OK) {
@@ -933,7 +935,7 @@ static int xgmii_ethernet_new(void **state, char *args) {
     free(c_tap);
     free(c_tap_ip);
 
-    s->ev = event_new(base, s->tap_fd, EV_READ | EV_PERSIST, event_handler, s);
+    s->ev = event_new(s->base, s->tap_fd, EV_READ | EV_PERSIST, event_handler, s);
     event_add(s->ev, &tv);
 
 out:

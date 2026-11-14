@@ -18,6 +18,7 @@ struct session_s {
 	char *ntrst;
 	char *sys_clk;
 	struct event *ev;
+	struct event_base *base;
 	char databuf[2048];
 	int data_start;
 	int datalen;
@@ -121,7 +122,7 @@ static void accept_conn_cb(struct evconnlistener *listener, evutil_socket_t fd, 
   struct timeval tv = {1, 0};
 
   s->fd = fd;
-  s->ev = event_new(base, fd, EV_READ | EV_PERSIST , event_handler, s);
+  s->ev = event_new(s->base, fd, EV_READ | EV_PERSIST , event_handler, s);
   event_add(s->ev, &tv);
 }
 
@@ -167,12 +168,13 @@ static int jtagremote_new(void **sess, char *args)
     goto out;
   }
   memset(s, 0, sizeof(struct session_s));
+  s->base = (struct event_base *)litex_sim_get_current_session_base();
 
   memset(&sin, 0, sizeof(sin));
   sin.sin_family = AF_INET;
   sin.sin_addr.s_addr = htonl(0);
   sin.sin_port = htons(port);
-  listener = evconnlistener_new_bind(base, accept_conn_cb, s,  LEV_OPT_CLOSE_ON_FREE|LEV_OPT_REUSEABLE, -1, (struct sockaddr*)&sin, sizeof(sin));
+  listener = evconnlistener_new_bind(s->base, accept_conn_cb, s,  LEV_OPT_CLOSE_ON_FREE|LEV_OPT_REUSEABLE, -1, (struct sockaddr*)&sin, sizeof(sin));
   if (!listener) {
     ret=RC_ERROR;
     eprintf("Can't bind port %d\n!\n", port);
