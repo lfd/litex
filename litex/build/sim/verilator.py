@@ -97,14 +97,28 @@ def _generate_sim_cpp_struct(name, index, siglist):
     return content
 
 
+def _generate_unit_args(unit_args):
+    if not unit_args:
+        return ""
+    code = "    switch (unit) {\n"
+    for unit, plusargs in sorted(unit_args.items()):
+        code += "    case {}:\n".format(unit)
+        for plusarg in plusargs:
+            code += '        args.push_back("{}");\n'.format(plusarg)
+        code += "        break;\n"
+    code += "    default:\n        break;\n    }\n"
+    return code
+
+
 def _generate_sim_cpp(platform, variant, trace=False, trace_start=0, trace_end=-1,
-        trace_timescale="1ps", trace_timescale_ps=1, load_start=0, save_start=-1):
+        trace_timescale="1ps", trace_timescale_ps=1, load_start=0, save_start=-1, unit_args=None):
     vsim_type = "Vsim_{}".format(variant)
     content = """\
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <vector>
 #include "{vsim_type}.h"
 #include <verilated.h>
 #include "sim_header.h"
@@ -146,12 +160,14 @@ extern "C" void litex_sim_init_{variant}(int unit, void **out)
 
     VerilatedContext *contextp = new VerilatedContext;
     contextp->threads(1);
-    contextp->commandArgs(g_sim_argc, g_sim_argv);
+    std::vector<const char *> args(g_sim_argv, g_sim_argv + g_sim_argc);
+{unit_args}    contextp->commandArgs((int)args.size(), args.data());
     snprintf(name, sizeof(name), "TOP%d", unit);
     sim = new {vsim_type}(contextp, name);
 
     litex_sim_init_runtime({load_start}, {save_start});
-""".format(variant=variant, vsim_type=vsim_type, load_start=load_start, save_start=save_start)
+""".format(variant=variant, vsim_type=vsim_type, load_start=load_start, save_start=save_start,
+           unit_args=_generate_unit_args(unit_args))
     if trace:
         content += """\
     if (unit == 0)
@@ -418,6 +434,7 @@ class SimVerilatorToolchain:
             build_name       = "sim",
             variant          = None,
             extra_variants   = None,
+            unit_designs     = None,
             global_pads      = None,
             serial           = "console",
             build            = True,
@@ -463,7 +480,10 @@ class SimVerilatorToolchain:
 
                 v_output = None
                 variant_cc_srcs = {}
+                variant_outputs = {}
+                variant_modules = {}
                 for variant_name, variant_platform, variant_fragment in variants:
+                    variant_modules[variant_name] = variant_fragment
                     # Finalize design
                     if not isinstance(variant_fragment, _Fragment):
                         variant_fragment = variant_fragment.get_fragment()
@@ -475,12 +495,37 @@ class SimVerilatorToolchain:
                     )
                     variant_platform.resolve_signals(this_output.ns)
                     v_file = "{}_{}.v".format(build_name, variant_name)
-                    this_output.write(v_file)
+                    variant_outputs[variant_name] = this_output
+                    tools.write_to_file(v_file, this_output.main_source)
                     variant_platform.add_source(v_file)
 
+                    if variant_platform is platform:
+                        v_output = this_output
+
+                unit_args = {name: {} for name, _, _ in variants}
+                for unit, variant_name, unit_platform, unit_module in (unit_designs or [(0, variants[0][0], platform, fragment)]):
+                    if unit_module is variant_modules[variant_name]:
+                        unit_output = variant_outputs[variant_name]
+                    else:
+                        unit_fragment = unit_module
+                        if not isinstance(unit_fragment, _Fragment):
+                            unit_fragment = unit_fragment.get_fragment()
+                        unit_platform.finalize(unit_fragment)
+                        unit_output = unit_platform.get_verilog(unit_fragment,
+                            name         = "{}_{}".format(build_name, variant_name),
+                            hierarchical = hierarchical,
+                        )
+                    os.makedirs("unit_{}".format(unit), exist_ok=True)
+                    for filename, content in unit_output.data_files.items():
+                        tools.write_to_file("unit_{}/{}".format(unit, filename), content)
+                        unit_args[variant_name].setdefault(unit, []).append(
+                            "+init_{}=unit_{}/{}".format(Path(filename).stem, unit, filename))
+
+                for variant_name, variant_platform, _ in variants:
                     _generate_sim_cpp(
                         variant_platform,
                         variant_name,
+                        unit_args         = unit_args[variant_name],
                         trace             = trace_enabled,
                         trace_start       = trace_start,
                         trace_end         = trace_end,
@@ -495,9 +540,6 @@ class SimVerilatorToolchain:
                         "--cc " + filename for filename, language, library, *copy
                         in variant_platform.sources
                         if Path(filename).suffix not in [".hex", ".init"])
-
-                    if variant_platform is platform:
-                        v_output = this_output
 
                 _generate_sim_h(platform)
                 _generate_sim_variants([name for name, _, _ in variants])

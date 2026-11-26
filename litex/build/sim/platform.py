@@ -19,6 +19,8 @@ class SimPlatform(GenericPlatform):
 
     _supported_toolchains = ["verilator"]
 
+    memory_init_plusargs = True
+
     def __init__(self, device, io, name="sim", toolchain="verilator", **kwargs):
         if "sim_trace" not in (iface[0] for iface in io):
             io.append(("sim_trace", 0, Pins(1)))

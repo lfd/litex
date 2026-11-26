@@ -97,6 +97,7 @@ extern "C" void LITEX_SIM_FN(litex_sim_eval)(void *vsim, uint64_t time_ps)
   }
 #endif
   VSIM_TYPE *sim = (VSIM_TYPE *)vsim;
+  Verilated::threadContextp(sim->contextp());
   litex_sim_call_user_pre_eval(sim, time_ps);
   sim->eval();
   litex_sim_call_user_post_eval(sim, time_ps);
