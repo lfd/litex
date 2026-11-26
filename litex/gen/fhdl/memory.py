@@ -14,7 +14,7 @@ from migen.fhdl.specials     import *
 
 # LiteX Memory Verilog Generation ------------------------------------------------------------------
 
-def _memory_generate_verilog(name, memory, namespace, add_data_file):
+def _memory_generate_verilog(name, memory, namespace, add_data_file, init_plusargs=False):
     # Helpers.
     # --------
 
@@ -83,9 +83,18 @@ def _memory_generate_verilog(name, memory, namespace, add_data_file):
             content += formatter.format(d)
         memory_filename = add_data_file(f"{name}_{_get_name(memory)}.init", content)
 
-        r += "initial begin\n"
-        r += f"\t$readmemh(\"{memory_filename}\", {_get_name(memory)});\n"
-        r += "end\n"
+        if init_plusargs:
+            stem     = memory_filename.rsplit(".", 1)[0]
+            filename = f"__fn_{_get_name(memory)}"
+            r += f"string {filename};\n"
+            r += "initial begin\n"
+            r += f"\t$value$plusargs(\"init_{stem}=%s\", {filename});\n"
+            r += f"\t$readmemh({filename}, {_get_name(memory)});\n"
+            r += "end\n"
+        else:
+            r += "initial begin\n"
+            r += f"\t$readmemh(\"{memory_filename}\", {_get_name(memory)});\n"
+            r += "end\n"
 
     # Port Intermediate Signals.
     # --------------------------

@@ -727,7 +727,7 @@ def _generate_synchronous_logic(f, ns):
 #                                      SPECIALS                                                    #
 # ------------------------------------------------------------------------------------------------ #
 
-def _generate_specials(name, overrides, specials, namespace, add_data_file, attr_translate):
+def _generate_specials(name, overrides, specials, namespace, add_data_file, attr_translate, memory_init_plusargs=False):
     r = ""
     for special in sorted(specials, key=lambda x: x.duid):
         if hasattr(special, "attr"):
@@ -735,7 +735,7 @@ def _generate_specials(name, overrides, specials, namespace, add_data_file, attr
         # Replace Migen Memory's emit_verilog with LiteX's implementation.
         if isinstance(special, Memory):
             from litex.gen.fhdl.memory import _memory_generate_verilog
-            pr = _memory_generate_verilog(name, special, namespace, add_data_file)
+            pr = _memory_generate_verilog(name, special, namespace, add_data_file, memory_init_plusargs)
         # Replace Migen Instance's emit_verilog with LiteX's implementation.
         elif isinstance(special, Instance):
             from litex.gen.fhdl.instance import _instance_generate_verilog
@@ -1573,6 +1573,7 @@ def _convert_hierarchical(f, ios, name, platform, special_overrides, attr_transl
             namespace=ctx.ns,
             add_data_file=ctx.conv_output.add_data_file,
             attr_translate=ctx.attr_translate,
+            memory_init_plusargs=getattr(ctx.platform, "memory_init_plusargs", False),
         ))
         parts.append("endmodule\n")
         verilog += "".join(parts)
@@ -1692,7 +1693,8 @@ def convert(f, ios=set(), name="top", platform=None,
         specials       = f.specials - lowered_specials,
         namespace      = ns,
         add_data_file  = r.add_data_file,
-        attr_translate = attr_translate
+        attr_translate = attr_translate,
+        memory_init_plusargs = getattr(platform, "memory_init_plusargs", False)
     )
 
     # Module End.
