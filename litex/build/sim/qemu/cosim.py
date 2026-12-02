@@ -46,6 +46,18 @@ def qemu_variant(args):
     return "rv32" if args.cpu_variant in [None, "standard"] else args.cpu_variant
 
 
+def qemu_check_binary(binary):
+    # Returns None when the binary provides the litex-sim machine, else the reason it cannot be used.
+    try:
+        r = subprocess.run([binary, "-machine", "help"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return "{}: {}".format(binary, e)
+    machines = [line.split()[0] for line in r.stdout.splitlines() if line.strip()]
+    if "litex-sim" not in machines:
+        return "{}: no litex-sim machine (not a LiteX-patched QEMU, see build_qemu_litex.py)".format(binary)
+    return None
+
+
 def qemu_shared_ram_default_path(args):
     output_dir = args.output_dir or os.path.join("build", "sim")
     return os.path.abspath(os.path.join(output_dir, "qemu-main-ram.bin"))
@@ -101,6 +113,10 @@ def qemu_configure(args, parser, soc_kwargs):
     )
     args.qemu_shared_ram_path_resolved = qemu_shared_ram_path(args)
     args.qemu_binary_resolved          = qemu_resolve_binary(args.qemu_binary, qemu_variant(args))
+    if qemu_enabled and not args.qemu_no_run and not getattr(args, "no_compile", False):
+        error = qemu_check_binary(args.qemu_binary_resolved)
+        if error is not None:
+            parser.error("QEMU: " + error)
     if args.qemu_shared_ram_enabled:
         if args.qemu_ram_size is not None and args.qemu_ram_size != args.integrated_main_ram_size:
             parser.error("--qemu-ram-size must match --integrated-main-ram-size when shared RAM is enabled.")
