@@ -12,6 +12,8 @@
 #include <sys/socket.h>
 #endif
 #include <stdlib.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include "error.h"
 #include "modules.h"
 #include "pads.h"
@@ -475,6 +477,138 @@ int litex_sim_sort_session()
   return RC_OK;
 }
 
+typedef struct {
+  atomic_int count;
+  atomic_int sense;
+  int total;
+} spin_barrier_t;
+
+static void spin_barrier_init(spin_barrier_t *b, int total)
+{
+  atomic_init(&b->count, 0);
+  atomic_init(&b->sense, 0);
+  b->total = total;
+}
+
+static void spin_barrier_wait(spin_barrier_t *b, int *local_sense)
+{
+  int my_sense = !(*local_sense);
+  *local_sense = my_sense;
+
+  if(atomic_fetch_add_explicit(&b->count, 1, memory_order_acq_rel) + 1 == b->total)
+  {
+    atomic_store_explicit(&b->count, 0, memory_order_relaxed);
+    atomic_store_explicit(&b->sense, my_sense, memory_order_release);
+  }
+  else
+  {
+    while(atomic_load_explicit(&b->sense, memory_order_acquire) != my_sense)
+    {
+#if defined(__x86_64__) || defined(__i386__)
+      __builtin_ia32_pause();
+#endif
+    }
+  }
+}
+
+static pthread_t *unit_threads = NULL;
+static spin_barrier_t tick_start_barrier;
+static spin_barrier_t tick_end_barrier;
+static volatile int workers_should_stop = 0;
+static int workers_running = 0;
+static int main_sense_start = 0;
+static int main_sense_end = 0;
+
+static void *unit_worker_main(void *arg)
+{
+  int unit = (int)(intptr_t)arg;
+  struct session_list_s *s;
+  struct event_base *unit_base;
+  int local_sense_start = 0;
+  int local_sense_end = 0;
+
+  for(;;)
+  {
+    spin_barrier_wait(&tick_start_barrier, &local_sense_start);
+    if(workers_should_stop)
+    {
+      break;
+    }
+
+    for(s = sesslist; s; s=s->next)
+    {
+      if(s->unit == unit && s->tickfirst)
+        s->module->tick(s->session, sim_time_ps);
+    }
+
+    litex_sim_variants[unit_variant[unit]].eval(vsim_units[unit], sim_time_ps);
+    litex_sim_variants[unit_variant[unit]].dump(unit);
+
+    unit_base = (struct event_base *)litex_sim_get_unit_base(unit);
+    if(unit_base != NULL)
+    {
+      event_base_loop(unit_base, EVLOOP_NONBLOCK);
+    }
+
+    for(s = sesslist; s; s=s->next)
+    {
+      if(s->unit == unit && !s->tickfirst)
+        s->module->tick(s->session, sim_time_ps);
+    }
+
+    spin_barrier_wait(&tick_end_barrier, &local_sense_end);
+  }
+
+  return NULL;
+}
+
+static int litex_sim_start_unit_workers(void)
+{
+  int u;
+
+  unit_threads = (pthread_t *)calloc(n_units, sizeof(pthread_t));
+  if(unit_threads == NULL)
+  {
+    return RC_NOENMEM;
+  }
+
+  spin_barrier_init(&tick_start_barrier, n_units + 1);
+  spin_barrier_init(&tick_end_barrier, n_units + 1);
+
+  for(u = 0; u < n_units; u++)
+  {
+    if(pthread_create(&unit_threads[u], NULL, unit_worker_main, (void *)(intptr_t)u) != 0)
+    {
+      return RC_ERROR;
+    }
+  }
+
+  workers_running = 1;
+  return RC_OK;
+}
+
+static void litex_sim_stop_unit_workers(void)
+{
+  int u;
+
+  if(!workers_running)
+  {
+    return;
+  }
+
+  workers_should_stop = 1;
+  spin_barrier_wait(&tick_start_barrier, &main_sense_start);
+
+  for(u = 0; u < n_units; u++)
+  {
+    pthread_join(unit_threads[u], NULL);
+  }
+
+  free(unit_threads);
+  unit_threads = NULL;
+  workers_running = 0;
+}
+
 struct event *ev;
 
 static void cb(int sock, short which, void *arg)
@@ -490,19 +624,21 @@ static void cb(int sock, short which, void *arg)
   {
     for(s = sesslist; s; s=s->next)
     {
-      if(s->tickfirst)
+      if(s->unit < 0 && s->tickfirst && !strcmp(s->module->name, "clocker"))
+        s->module->tick(s->session, sim_time_ps);
+    }
+    for(s = sesslist; s; s=s->next)
+    {
+      if(s->unit < 0 && s->tickfirst && strcmp(s->module->name, "clocker"))
         s->module->tick(s->session, sim_time_ps);
     }
 
-    for(u = 0; u < n_units; u++)
-    {
-      litex_sim_variants[unit_variant[u]].eval(vsim_units[u], sim_time_ps);
-      litex_sim_variants[unit_variant[u]].dump(u);
-    }
+    spin_barrier_wait(&tick_start_barrier, &main_sense_start);
+    spin_barrier_wait(&tick_end_barrier, &main_sense_end);
 
     for(s = sesslist; s; s=s->next)
     {
-      if(!s->tickfirst)
+      if(s->unit < 0 && !s->tickfirst)
         s->module->tick(s->session, sim_time_ps);
     }
 
@@ -577,6 +713,11 @@ int main(int argc, char *argv[])
     goto out;
   }
 
+  if(RC_OK != (ret = litex_sim_start_unit_workers()))
+  {
+    goto out;
+  }
+
   tv.tv_sec = 0;
   tv.tv_usec = 0;
   ev = event_new(base, -1, EV_PERSIST, cb, NULL);
@@ -585,6 +726,7 @@ int main(int argc, char *argv[])
   sim_started = 1;
   event_base_dispatch(base);
 out:
+  litex_sim_stop_unit_workers();
   if(vsim_units != NULL)
   {
     for(fin_unit = 0; fin_unit < n_units; fin_unit++)
