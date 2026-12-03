@@ -62,8 +62,8 @@ gtkwave build/sim/gateware/sim.fst build/sim/gateware/sim.gtkw
 (in picoseconds, `sys_clk` is 1 MHz in the default sim); the SoC's `sim_trace` CSRs start and
 stop the dump from software, `sim_marker` puts markers, `sim_finish` ends the simulation.
 `--gtkwave-savefile` writes a `.gtkw` with the buses and DRAM phases grouped and colored.
-`--sim-debug` prints the SoC's debug output, `--sim-speed` the simulated clock rate, `--threads`
-and `--jobs` use several cores, `--opt-level` sets the Verilator optimization, `--save-start`/`--load-start`
+`--sim-debug` prints the SoC's debug output, `--sim-speed` the simulated clock rate,
+`--jobs` uses several cores, `--opt-level` sets the Verilator optimization, `--save-start`/`--load-start`
 save and restore the simulation state to skip a long boot, `--verilator-extra-source` adds your
 own C++ to the simulator. `--non-interactive` is for CI.
 

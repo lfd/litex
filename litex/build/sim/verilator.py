@@ -263,20 +263,18 @@ def _generate_sim_config(config):
     tools.write_to_file("sim_config.js", content)
 
 
-def _build_sim(build_name, variants, variant_cc_srcs, inc_dir_flags, jobs, threads, coverage,
+def _build_sim(build_name, variants, variant_cc_srcs, inc_dir_flags, jobs, coverage,
         opt_level="O3", trace=False, trace_fst=False, video=False, savable=False):
     makefile = os.path.join(core_directory, "Makefile")
 
     make_args = [
         "JOBS={}".format(jobs) if jobs else "",
-        "THREADS={}".format(threads) if int(threads) > 1 else "",
         "COVERAGE=1" if coverage else "",
         "OPT_LEVEL={}".format(opt_level),
         "TRACE_FST=1" if trace_fst else "",
         "SAVABLE=1" if savable else "",
     ]
     make_args_str = " ".join(arg for arg in make_args if arg)
-    threads_flag = "--threads {}".format(threads) if int(threads) > 1 else ""
     vm_trace_define = "-DVM_TRACE={}".format(1 if trace or trace_fst else 0)
 
     script = []
@@ -296,7 +294,6 @@ def _build_sim(build_name, variants, variant_cc_srcs, inc_dir_flags, jobs, threa
 verilator -Wno-fatal -{opt_level} {cc_srcs} --top-module {build_name}_{variant} \\
     --prefix Vsim_{variant} -Mdir obj_dir/{variant} \\
     -DPRINTF_COND=0 \\
-    {threads_flag} \\
     -CFLAGS "$CFLAGS" \\
     {trace_flag} {trace_fst_flag} {trace_structs_flag} {coverage_flag} \\
     --unroll-count 256 \\
@@ -315,7 +312,6 @@ verilator -Wno-fatal -{opt_level} {cc_srcs} --top-module {build_name}_{variant} 
             cc_srcs          = variant_cc_srcs[variant],
             build_name       = build_name,
             variant          = variant,
-            threads_flag     = threads_flag,
             trace_flag       = "--trace" if trace else "",
             trace_fst_flag   = "--trace-fst" if trace_fst else "",
             trace_structs_flag = "--trace-structs" if trace_fst else "",
@@ -428,7 +424,6 @@ class SimVerilatorToolchain:
             run              = True,
             build_backend    = None,
             jobs             = None,
-            threads          = 1,
             verbose          = True,
             sim_config       = None,
             coverage         = False,
@@ -527,7 +522,6 @@ class SimVerilatorToolchain:
                     variant_cc_srcs = variant_cc_srcs,
                     inc_dir_flags   = inc_dir_flags,
                     jobs       = jobs,
-                    threads    = threads,
                     coverage   = coverage,
                     opt_level  = opt_level,
                     trace      = trace_enabled,
@@ -570,7 +564,6 @@ class SimVerilatorToolchain:
 def verilator_build_args(parser):
     toolchain_group = parser.add_argument_group(title="Verilator toolchain options")
     toolchain_group.add_argument("--jobs",         default=None,        help="Limit the number of compiler jobs.")
-    toolchain_group.add_argument("--threads",      default=1,           help="Set number of simulation threads.")
     toolchain_group.add_argument("--trace",        action="store_true", help="Enable Tracing.")
     toolchain_group.add_argument("--trace-fst",    action="store_true", help="Enable FST tracing.")
     toolchain_group.add_argument("--trace-start",  default="0",         help="Time to start tracing (ps).")
@@ -588,7 +581,6 @@ def verilator_build_args(parser):
 def verilator_build_argdict(args):
     return {
         "jobs"        : args.jobs,
-        "threads"     : args.threads,
         "trace"       : args.trace,
         "trace_fst"   : args.trace_fst,
         "trace_start" : int(float(args.trace_start)),
