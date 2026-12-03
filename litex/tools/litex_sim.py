@@ -276,19 +276,12 @@ class SimSoC(SoCCore):
         self.crg = CRG(platform.request("sys_clk", unit_index))
 
         # QPX clock domain -------------------------------------------------------------------------
-        # The clock is one net shared by every unit. The reset is a local
-        # power-on hold (engine init only); the hub's T=0 line is separate
-        # (qpx_t0, wired to the cpu after SoCCore).
+        # The clock is one net shared by every unit. The engine generates its
+        # own power-on reset; the hub's T=0 line is separate (qpx_t0, wired
+        # to the cpu after SoCCore).
         if qpx_clk is not None:
-            self.clock_domains.cd_qpx     = ClockDomain("qpx")
-            self.clock_domains.cd_qpx_por = ClockDomain("qpx_por", reset_less=True)
-            por = Signal(reset=1)
-            self.sync.qpx_por += por.eq(0)
-            self.comb += [
-                self.cd_qpx.clk.eq(qpx_clk),
-                self.cd_qpx_por.clk.eq(qpx_clk),
-                self.cd_qpx.rst.eq(por),
-            ]
+            self.clock_domains.cd_qpx = ClockDomain("qpx")
+            self.comb += self.cd_qpx.clk.eq(qpx_clk)
 
         # SoCCore ----------------------------------------------------------------------------------
         if kwargs.get("cpu_type") == "qemu":
