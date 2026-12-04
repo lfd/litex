@@ -118,13 +118,46 @@ static void send_ack(uint16_t block)
 	udp_send(PORT_IN, data_port, format_ack(packet_data, block));
 }
 
+/* The payload sits in the uncached RX slot: read it a word at a time. */
+static void copy_payload(uint8_t *dst, const uint8_t *src, size_t len)
+{
+	const uint32_t *s;
+	unsigned int shift;
+	uint32_t lo, hi;
+	uint32_t *d;
+
+	if(((uintptr_t)dst & 3) == 0 && len >= 4) {
+		shift = ((uintptr_t)src & 3) * 8;
+		s = (const uint32_t *)((uintptr_t)src & ~(uintptr_t)3);
+		d = (uint32_t *)dst;
+		if(shift == 0) {
+			for(; len >= 4; len -= 4)
+				*d++ = *s++;
+		} else {
+			lo = *s++;
+			for(; len >= 4; len -= 4) {
+				hi = *s++;
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+				*d++ = (lo << shift) | (hi >> (32 - shift));
+#else
+				*d++ = (lo >> shift) | (hi << (32 - shift));
+#endif
+				lo = hi;
+			}
+		}
+		src += (uint8_t *)d - dst;
+		dst = (uint8_t *)d;
+	}
+	while(len--)
+		*dst++ = *src++;
+}
+
 static void rx_callback(uint32_t src_ip, uint16_t src_port,
     uint16_t dst_port, void *_data, unsigned int length)
 {
 	uint8_t *data = _data;
 	uint16_t opcode;
 	uint16_t block;
-	size_t i;
 	size_t offset;
 
 	if(length < 4) return;
@@ -211,8 +244,7 @@ static void rx_callback(uint32_t src_ip, uint16_t src_port,
 		}
 
 		offset = current_offset;
-		for(i=0;i<length;i++)
-			dst_buffer[offset+i] = data[i+4];
+		copy_payload(&dst_buffer[offset], &data[4], length);
 		current_offset += length;
 		total_length = current_offset;
 		next_data_block++;
