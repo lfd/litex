@@ -35,10 +35,15 @@ enum {
 	TFTP_OACK	= 6,	/* Option Acknowledgment */
 };
 
-#define	BLOCK_SIZE	1024 /* block size in bytes 512 or 1024*/
+/* The largest block a 1500-byte MTU carries unfragmented. */
+#define	BLOCK_SIZE	1468
+#define	STR(x)		#x
+#define	XSTR(x)		STR(x)
 
 static int format_request(uint8_t *buf, uint16_t op, const char *filename)
 {
+	static const char options[] = "octet\0blksize\0" XSTR(BLOCK_SIZE);
+	uint8_t *start = buf;
 	int len = strlen(filename);
 
 	*buf++ = op >> 8; /* Opcode */
@@ -46,30 +51,9 @@ static int format_request(uint8_t *buf, uint16_t op, const char *filename)
 	memcpy(buf, filename, len);
 	buf += len;
 	*buf++ = 0x00;
-	*buf++ = 'o';
-	*buf++ = 'c';
-	*buf++ = 't';
-	*buf++ = 'e';
-	*buf++ = 't';
-	*buf++ = 0x00;
-#if (BLOCK_SIZE == 1024)
-	*buf++ = 'b';
-	*buf++ = 'l';
-	*buf++ = 'k';
-	*buf++ = 's';
-	*buf++ = 'i';
-	*buf++ = 'z';
-	*buf++ = 'e';
-	*buf++ = 0x00;
-	*buf++ = '1';
-	*buf++ = '0';
-	*buf++ = '2';
-	*buf++ = '4';
-	*buf++ = 0x00;
-	return 9 + 13 + strlen(filename);
-#else
-	return 9 + strlen(filename);
-#endif
+	memcpy(buf, options, sizeof(options));
+	buf += sizeof(options);
+	return buf - start;
 }
 
 static int format_ack(uint8_t *buf, uint16_t block)
