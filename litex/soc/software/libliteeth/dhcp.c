@@ -72,6 +72,7 @@ static uint32_t transaction_id;
 static uint32_t offered_ip;
 static uint32_t assigned_ip;
 static uint32_t server_id;
+static uint32_t next_server;
 static uint8_t wait_message_type;
 static int transfer_finished;
 static int transfer_failed;
@@ -286,6 +287,7 @@ static void dhcp_rx_callback(uint32_t src_ip, uint16_t src_port, uint16_t dst_po
 
 	if(message_type == DHCPOFFER) {
 		offered_ip = ntohl(packet->yiaddr);
+		next_server = ntohl(packet->siaddr);
 		server_id = dhcp_get_u32_option(options, options_length, DHCP_OPTION_SERVER_ID);
 		if(server_id == 0)
 			server_id = src_ip;
@@ -318,13 +320,15 @@ static int dhcp_send_and_wait(uint8_t message_type, uint8_t expected_type)
 	return 0;
 }
 
-int dhcp_resolve(const uint8_t *macaddr, uint32_t *ip_address)
+int dhcp_resolve(const uint8_t *macaddr, uint32_t *ip_address,
+		 uint32_t *boot_server)
 {
 	client_mac = macaddr;
 	transaction_id = dhcp_transaction_id(macaddr);
 	offered_ip = 0;
 	assigned_ip = 0;
 	server_id = 0;
+	next_server = 0;
 
 	udp_start(macaddr, IPTOINT(0, 0, 0, 0));
 	udp_set_callback(dhcp_rx_callback);
@@ -343,6 +347,7 @@ int dhcp_resolve(const uint8_t *macaddr, uint32_t *ip_address)
 	udp_set_callback(NULL);
 	udp_set_broadcast_callback(NULL);
 	*ip_address = assigned_ip;
+	*boot_server = next_server ? next_server : server_id;
 	return 0;
 
 failed:

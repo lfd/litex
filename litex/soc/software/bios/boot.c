@@ -797,9 +797,10 @@ void set_mac_addr(const char * mac_address)
 #ifdef ETH_WITH_DHCP
 void dhcp_get_ip(void)
 {
+	uint32_t server;
 	uint32_t ip;
 
-	if(dhcp_resolve(macadr, &ip) != 0) {
+	if(dhcp_resolve(macadr, &ip, &server) != 0) {
 		net_init();
 		return;
 	}
@@ -808,6 +809,12 @@ void dhcp_get_ip(void)
 	local_ip[1] = (ip >> 16) & 0xff;
 	local_ip[2] = (ip >>  8) & 0xff;
 	local_ip[3] = (ip >>  0) & 0xff;
+	if(server) {
+		remote_ip[0] = (server >> 24) & 0xff;
+		remote_ip[1] = (server >> 16) & 0xff;
+		remote_ip[2] = (server >>  8) & 0xff;
+		remote_ip[3] = (server >>  0) & 0xff;
+	}
 	net_init();
 }
 #endif
