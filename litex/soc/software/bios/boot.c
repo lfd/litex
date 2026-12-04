@@ -819,6 +819,21 @@ void dhcp_get_ip(void)
 }
 #endif
 
+#ifdef QPX_IDENTITY_ADDR
+/* The QPX identity blob: magic "QPXU", unit id, MAC. */
+int net_identity(void)
+{
+	const unsigned char *id = (const unsigned char *)QPX_IDENTITY_ADDR;
+
+	if(memcmp(id, "QPXU", 4) != 0) {
+		printf("No identity at 0x%08lx\n", (unsigned long)QPX_IDENTITY_ADDR);
+		return 0;
+	}
+	memcpy(macadr, &id[6], 6);
+	return 1;
+}
+#endif
+
 static void netboot_from_json(const char * filename, unsigned int ip, unsigned short tftp_port)
 {
 	int size;

@@ -35,6 +35,9 @@ void set_mac_addr(const char * mac_address);
 #ifdef ETH_WITH_DHCP
 void dhcp_get_ip(void);
 #endif
+#ifdef QPX_IDENTITY_ADDR
+int net_identity(void);
+#endif
 
 // Apply local IP and MAC-address to UDP driver
 void net_init(void);

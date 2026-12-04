@@ -124,6 +124,10 @@ define_boot_method(sata, sata_boot_method, SATA_BOOT_PRIORITY);
 #endif
 static int net_boot_method(void)
 {
+#ifdef QPX_IDENTITY_ADDR
+	if(!net_identity())
+		return BOOT_METHOD_CONTINUE;
+#endif
 #ifdef CSR_ETHPHY_MODE_DETECTION_MODE_ADDR
 	eth_mode();
 #endif
