@@ -120,6 +120,7 @@ MINIMAL_PICOLIBC_CFLAGS = \
 MINIMAL_PICOLIBC_SRCS = \
 	$(PICOLIBC_SRC_DIR)/libc/ctype/ctype_.c \
 	$(PICOLIBC_SRC_DIR)/libc/errno/errno.c \
+	$(PICOLIBC_SRC_DIR)/libc/string/memcmp.c \
 	$(PICOLIBC_SRC_DIR)/libc/string/strchr.c \
 	$(PICOLIBC_SRC_DIR)/libc/string/strncpy.c \
 	$(PICOLIBC_SRC_DIR)/libc/string/strncmp.c \
