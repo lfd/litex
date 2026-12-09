@@ -4,6 +4,12 @@
 #define __LIBBASE_TIMEOUT_H
 
 #include <stdint.h>
+#include <generated/soc.h>
+
+/* Cycles per second of real time; a simulation runs far below its clock. */
+#ifndef CONFIG_WALL_CLOCK_FREQUENCY
+#define CONFIG_WALL_CLOCK_FREQUENCY CONFIG_CLOCK_FREQUENCY
+#endif
 
 struct timeout {
 	uint64_t remaining;
