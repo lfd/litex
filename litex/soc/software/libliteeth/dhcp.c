@@ -11,6 +11,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <libbase/timeout.h>
+
 #include <libliteeth/dhcp.h>
 #include <libliteeth/inet.h>
 #include <libliteeth/udp.h>
@@ -30,7 +32,7 @@
 #define DHCP_MAGIC_COOKIE		0x63825363
 #define DHCP_MIN_PACKET_SIZE		300
 #define DHCP_TX_OPTIONS_SIZE		64
-#define DHCP_TIMEOUT			2000000
+#define DHCP_TIMEOUT_US			1000000
 #define DHCP_TRIES			5
 
 #define DHCP_OPTION_SUBNET_MASK		1
@@ -302,6 +304,8 @@ static void dhcp_rx_callback(uint32_t src_ip, uint16_t src_port, uint16_t dst_po
 
 static int dhcp_send_and_wait(uint8_t message_type, uint8_t expected_type)
 {
+	struct timeout timeout;
+
 	wait_message_type = expected_type;
 	transfer_failed = 0;
 
@@ -310,11 +314,12 @@ static int dhcp_send_and_wait(uint8_t message_type, uint8_t expected_type)
 		if(!dhcp_send_message(message_type))
 			return 0;
 
-		for(int timeout=0;timeout<DHCP_TIMEOUT;timeout++) {
+		timeout_start(&timeout, DHCP_TIMEOUT_US);
+		do {
 			udp_service();
 			if(transfer_finished)
 				return !transfer_failed;
-		}
+		} while(!timeout_expired(&timeout));
 	}
 
 	return 0;
