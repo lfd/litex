@@ -27,7 +27,7 @@ void timeout_start(struct timeout *timeout, unsigned int us)
 		timer0_en_write(1);
 	}
 #endif
-	timeout->remaining = ((uint64_t)CONFIG_CLOCK_FREQUENCY * us + 999999) / 1000000;
+	timeout->remaining = ((uint64_t)CONFIG_WALL_CLOCK_FREQUENCY * us + 999999) / 1000000;
 	timeout->last = timeout_cycles();
 }
 
