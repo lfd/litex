@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <stdio.h>
 
+#include <generated/soc.h>
+
 #define CMD_LINE_BUFFER_SIZE	128
 
 #ifdef BIOS_CONSOLE_NO_ANSI
@@ -18,7 +20,11 @@
 #define ANSI_CLEAR_SCREEN	"\e[2J\e[;H"
 #endif
 
-#define PROMPT ANSI_LITEX "litex" ANSI_RESET "> "
+#ifndef CONFIG_BIOS_PROMPT
+#define CONFIG_BIOS_PROMPT "litex"
+#endif
+
+#define PROMPT ANSI_LITEX CONFIG_BIOS_PROMPT ANSI_RESET "> "
 
 #define ESC	27
 
